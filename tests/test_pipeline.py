@@ -15,6 +15,7 @@ from docqa.answer import NOT_FOUND, answer, parse_citations  # noqa: E402
 from docqa.chunking import chunk_page  # noqa: E402
 from docqa.config import Settings  # noqa: E402
 from docqa.evaluate import load_evalset, run_eval  # noqa: E402
+from docqa.judge import JUDGE_SYSTEM, judge, parse_verdict  # noqa: E402
 from docqa.loaders import Page  # noqa: E402
 from docqa.pipeline import Assistant  # noqa: E402
 from docqa.retrieve import rrf  # noqa: E402
@@ -140,3 +141,133 @@ def test_identical_text_files_stay_separate(tmp_path):
     for n in ("a.txt", "b.txt"):
         (tmp_path / n).write_text("Same policy text in both files.", encoding="utf-8")
     assert load_file(tmp_path / "a.txt")[0].doc_id != load_file(tmp_path / "b.txt")[0].doc_id
+
+
+# --- T2: faithfulness judge -------------------------------------------------
+
+
+class RoutingClient:
+    """Fake client that answers as the answerer or the judge, depending on the system prompt.
+    Judge replies are handed out in order, cycling."""
+
+    def __init__(self, answer_reply: str, judge_replies: list[str]):
+        self.answer_reply, self.judge_replies, self.calls = answer_reply, judge_replies, {"answer": 0, "judge": 0}
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, **kw):
+        role = "judge" if kw["system"] == JUDGE_SYSTEM else "answer"
+        reply = self.judge_replies[self.calls["judge"] % len(self.judge_replies)] if role == "judge" else self.answer_reply
+        self.calls[role] += 1
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=reply)])
+
+
+class ExplodingClient:
+    def __init__(self):
+        self.messages = SimpleNamespace(create=self._boom)
+
+    def _boom(self, **kw):
+        raise AssertionError("the judge must not call the LLM here")
+
+
+@pytest.mark.parametrize("verdict", ["SUPPORTED", "PARTIAL", "UNSUPPORTED"])
+def test_judge_returns_each_verdict(assistant, verdict):
+    hits = assistant.search("payment terms Cascade")
+    ans = answer("payment terms?", hits, "fake", client=FakeClient("Net 45 days from receipt [1]."))
+    j = judge(ans, "fake", client=FakeClient(f"VERDICT: {verdict}"))
+    assert j.judged and j.verdict == verdict
+
+
+@pytest.mark.parametrize("reply", ["", "I think it looks fine.", "VERDICT: SUPPORTED or maybe PARTIAL", "VERDICT: MOSTLY",
+                                   "VERDICT: NOT SUPPORTED", "Partially supported", "SUPPORTED"])
+def test_judge_malformed_reply_has_no_verdict(assistant, reply):
+    hits = assistant.search("payment terms Cascade")
+    ans = answer("payment terms?", hits, "fake", client=FakeClient("Net 45 days from receipt [1]."))
+    j = judge(ans, "fake", client=FakeClient(reply))
+    assert j.judged and j.verdict is None
+
+
+def test_parse_verdict_reads_only_the_verdict_line():
+    assert parse_verdict("VERDICT: UNSUPPORTED") == "UNSUPPORTED"
+    assert parse_verdict("\nverdict: partial\n") == "PARTIAL"
+    assert parse_verdict("**VERDICT:** SUPPORTED.") == "SUPPORTED"
+    assert parse_verdict("VERDICT: SUPPORTED (every claim is backed)") == "SUPPORTED"
+    assert parse_verdict("VERDICT: NOT SUPPORTED") is None
+    assert parse_verdict("Partially supported\nVERDICT: SUPPORTED") is None
+
+
+def test_judge_skips_refusal_and_flags_uncited(assistant):
+    hits = assistant.search("dogs in the office")
+    refusal = answer("dogs?", hits, "fake", client=FakeClient(NOT_FOUND))
+    assert judge(refusal, "fake", client=ExplodingClient()).judged is False
+    uncited = answer("dogs?", hits, "fake", client=FakeClient("Dogs are welcome on Fridays."))
+    j = judge(uncited, "fake", client=ExplodingClient())
+    assert j.judged and j.verdict == "UNSUPPORTED"
+
+
+def test_eval_judge_reports_supported_share(assistant):
+    items = load_evalset(ROOT / "evals/sample.jsonl")[:8]
+    client = RoutingClient("See the policy [1].", ["VERDICT: SUPPORTED", "VERDICT: PARTIAL", "VERDICT: UNSUPPORTED", "no idea"])
+    res = run_eval(assistant, items, with_answers=True, client=client, judge=True)
+    s = res["summary"]
+    assert s["verdicts"] == {"SUPPORTED": 2, "PARTIAL": 2, "UNSUPPORTED": 2, "invalid": 2}
+    assert s["supported"] == 0.25
+    assert [r["verdict"] for r in res["rows"][:4]] == ["SUPPORTED", "PARTIAL", "UNSUPPORTED", None]
+    assert client.calls == {"answer": 8, "judge": 8}
+
+
+def test_eval_without_judge_makes_no_judge_calls(assistant):
+    items = load_evalset(ROOT / "evals/sample.jsonl")[:4]
+    client = RoutingClient("See the policy [1].", ["VERDICT: SUPPORTED"])
+    res = run_eval(assistant, items, with_answers=True, client=client)
+    assert client.calls["judge"] == 0
+    assert "supported" not in res["summary"] and "verdicts" not in res["summary"]
+    assert all("verdict" not in r for r in res["rows"])
+
+
+@pytest.fixture
+def cli_index(tmp_path, monkeypatch):
+    from docqa.cli import main
+
+    monkeypatch.setenv("DOCQA_INDEX_DIR", str(tmp_path / "idx"))
+    monkeypatch.setenv("DOCQA_EMBEDDER", "hash")
+    monkeypatch.setenv("DOCQA_RERANK", "0")
+    main(["ingest", str(ROOT / "evals/fixture_corpus")])
+    return tmp_path
+
+
+def test_cli_eval_without_judge_unchanged(cli_index, capsys):
+    import json
+
+    from docqa.cli import main
+
+    capsys.readouterr()
+    main(["eval", str(ROOT / "evals/sample.jsonl")])
+    out = capsys.readouterr().out
+    assert "VERDICT" not in out and "supported" not in out
+    summary = json.loads(out[out.index("{"):])
+    assert set(summary) == {"questions", "hit@k", "mrr"}
+
+
+def test_cli_judge_needs_answers(cli_index):
+    from docqa.cli import main
+
+    with pytest.raises(SystemExit) as e:
+        main(["eval", str(ROOT / "evals/sample.jsonl"), "--judge"])
+    assert e.value.code == 2
+
+
+def test_cli_eval_with_judge(cli_index, capsys, monkeypatch):
+    import json
+
+    from docqa.cli import main
+
+    client = RoutingClient("See the policy [1].", ["VERDICT: SUPPORTED"])
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=lambda: client))
+    evalfile = cli_index / "two.jsonl"
+    evalfile.write_text("\n".join((ROOT / "evals/sample.jsonl").read_text(encoding="utf-8").splitlines()[:2]) + "\n")
+    capsys.readouterr()
+    main(["eval", str(evalfile), "--answers", "--judge"])
+    out = capsys.readouterr().out
+    assert out.count("[SUPPORTED]") == 2
+    summary = json.loads(out[out.index("{"):])
+    assert summary["supported"] == 1.0 and summary["verdicts"]["SUPPORTED"] == 2

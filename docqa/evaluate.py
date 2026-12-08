@@ -14,6 +14,9 @@ Answer metrics (with --answers, uses the LLM):
   grounded    answer cites only real sources, or correctly refuses
   keyword     answer contains every expected keyword
   refusal     unanswerable questions answered with the refusal sentence
+Faithfulness (with --answers --judge, a second LLM call per non-refusal answer):
+  supported   share of judged answers the judge marks SUPPORTED against their cited passages
+  verdicts    count of each verdict; "invalid" counts judge replies with no clear verdict
 """
 from __future__ import annotations
 
@@ -33,7 +36,24 @@ def _is_match(hit, item) -> bool:
     return "page" not in item or hit.chunk.page == item["page"]
 
 
-def run_eval(assistant, items: list[dict], with_answers: bool = False, client=None) -> dict:
+def _judge_row(ans, model: str, client) -> dict:
+    from .judge import judge as run_judge
+
+    j = run_judge(ans, model, client=client)
+    return {"judged": j.judged, "verdict": j.verdict}
+
+
+def _judge_summary(rows: list[dict]) -> dict:
+    from .judge import VERDICTS
+
+    judged = [r for r in rows if r["judged"]]
+    counts = {v: sum(r["verdict"] == v for r in judged) for v in VERDICTS}
+    counts["invalid"] = sum(r["verdict"] is None for r in judged)
+    share = round(counts["SUPPORTED"] / len(judged), 3) if judged else None
+    return {"supported": share, "verdicts": counts}
+
+
+def run_eval(assistant, items: list[dict], with_answers: bool = False, client=None, judge: bool = False) -> dict:
     rows, hits_at_k, rr = [], [], []
     for item in items:
         answerable = item.get("answerable", True)
@@ -52,6 +72,8 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
             kws = item.get("keywords", [])
             row["keyword"] = all(k.lower() in ans.text.lower() for k in kws) if answerable else None
             row["answer"] = ans.text
+            if judge:
+                row.update(_judge_row(ans, assistant.s.llm_model, client))
         rows.append(row)
 
     summary = {
@@ -65,4 +87,6 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
         summary["grounded"] = round(sum(r["grounded"] for r in rows) / len(rows), 3)
         summary["keyword"] = round(sum(bool(r["keyword"]) for r in ans_rows) / len(ans_rows), 3) if ans_rows else None
         summary["refusal"] = round(sum(r["refused"] for r in un_rows) / len(un_rows), 3) if un_rows else None
+    if with_answers and judge:
+        summary.update(_judge_summary(rows))
     return {"summary": summary, "rows": rows}
