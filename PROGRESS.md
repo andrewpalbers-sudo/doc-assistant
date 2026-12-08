@@ -15,3 +15,8 @@ PR: see branch loop/T1-repeatable-evals | Cycles: 4 | Checks: pytest 13/13, eval
 Cause: Chroma's approximate index rebuilt differently each run, plus doc ids from file bytes (PDF/DOCX timestamps). Fix: exact cosine search, stable tie-breaks, ids from file name + text, old indexes need --reset.
 Friction: reviewer caught that ingest's skip check still used the old id scheme; a new test shadowed an existing one with the same name.
 Lesson: the fresh-context review earns its cost; always run it.
+
+## 2026-12-08 - T2 - DONE
+PR: #2 | Cycles: 4 | Checks: pytest 30/30, eval hit@k 0.938 / mrr 0.815, done-check pass (fake-client tests for all 3 verdicts + 7 malformed replies; plain `eval` output byte-identical before/after) | Reviewer: NOT APPROVED, then APPROVED after fixes
+Friction: the first verdict parser matched verdict words anywhere, so "VERDICT: NOT SUPPORTED" scored as SUPPORTED; the reviewer caught it. The add_repo tool was not in this session, but the repo was already cloned and pushing worked. The judge has never been run against the real API (no key in the cloud).
+Lesson: when parsing LLM output into a metric, require the exact format and treat everything else as invalid, so a parse error can only lower the score; test with negations ("NOT X").

@@ -6,7 +6,7 @@ Ordered. One task per run. Each Done check must pass in a cloud run with no API 
   Done check: `python scripts/eval_gate.py` run 5 times prints identical `runs` values every time; then `RUNS = 1` in the gate.
   Blocked by: none
 
-- [ ] **T2 Faithfulness judge.** Add `python -m docqa eval <file> --answers --judge`: a second LLM call grades each answer as SUPPORTED / PARTIAL / UNSUPPORTED against its cited passages; report the share SUPPORTED.
+- [x] (PR #2) **T2 Faithfulness judge.** Add `python -m docqa eval <file> --answers --judge`: a second LLM call grades each answer as SUPPORTED / PARTIAL / UNSUPPORTED against its cited passages; report the share SUPPORTED.
   Done check: new tests with a fake client cover all three verdicts and a malformed judge reply; existing CLI behavior without `--judge` is unchanged.
   Blocked by: T1
 
