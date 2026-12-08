@@ -18,7 +18,7 @@ PSEUDO_PAGE_CHARS = 3000
 
 @dataclass
 class Page:
-    doc_id: str      # stable hash of the file's bytes
+    doc_id: str      # stable hash of file name + extracted text (ignores file timestamps)
     doc_name: str    # file name shown in citations
     page: int        # 1-based
     text: str
@@ -26,6 +26,12 @@ class Page:
 
 def file_hash(path: Path) -> str:
     return hashlib.sha1(path.read_bytes()).hexdigest()[:12]
+
+
+def text_hash(name: str, pages: list[str]) -> str:
+    """Id from file name plus extracted text: re-saving a PDF or DOCX (new timestamps) keeps
+    the id, and two files with identical text stay separate so each can be cited."""
+    return hashlib.sha1("\f".join([name, *pages]).encode("utf-8")).hexdigest()[:12]
 
 
 def _clean(text: str) -> str:
@@ -93,7 +99,7 @@ def load_file(path: Path) -> list[Page]:
         raw = _read_text(path)
     else:
         raise ValueError(f"Unsupported file type: {path.name}")
-    doc_id = file_hash(path)
+    doc_id = text_hash(path.name, [_clean(t) for t in raw])
     return [Page(doc_id, path.name, i + 1, _clean(t)) for i, t in enumerate(raw) if _clean(t)]
 
 

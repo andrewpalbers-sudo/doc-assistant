@@ -7,7 +7,7 @@ from pathlib import Path
 from .chunking import chunk_page
 from .config import Settings
 from .embeddings import get_embedder
-from .loaders import file_hash, iter_files, load_file
+from .loaders import iter_files, load_file
 from .retrieve import Reranker, retrieve
 from .store import Index
 
@@ -33,10 +33,10 @@ class Assistant:
         stats = {"files": 0, "skipped": 0, "failed": 0, "pages": 0, "chunks": 0}
         for path in iter_files(Path(root)):
             try:
-                if file_hash(path) in known:
+                pages = load_file(path)  # ids come from the text, so load before the skip check
+                if pages and pages[0].doc_id in known:
                     stats["skipped"] += 1
                     continue
-                pages = load_file(path)
                 chunks = [c for p in pages for c in chunk_page(p, self.s.chunk_words, self.s.overlap_words)]
                 added = self.index.add(chunks)
                 stats["files"] += 1

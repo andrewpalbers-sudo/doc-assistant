@@ -2,7 +2,7 @@
 
 Ordered. One task per run. Each Done check must pass in a cloud run with no API key and no model downloads (use `DOCQA_EMBEDDER=hash`, the fake LLM pattern in tests/).
 
-- [ ] **T1 Repeatable evals.** Eval scores vary run to run on identical input (Chroma's index build, plus doc ids that change when the corpus is regenerated, since PDF and DOCX files carry timestamps). Make ranking deterministic: stable tie-breaks in fusion and search, and doc ids from content that ignores file timestamps. You may set `evals/baseline.json` to the new exact scores, only if they are no lower than the current floor.
+- [x] (PR pending) **T1 Repeatable evals.** Eval scores vary run to run on identical input (Chroma's index build, plus doc ids that change when the corpus is regenerated, since PDF and DOCX files carry timestamps). Make ranking deterministic: stable tie-breaks in fusion and search, and doc ids from content that ignores file timestamps. You may set `evals/baseline.json` to the new exact scores, only if they are no lower than the current floor.
   Done check: `python scripts/eval_gate.py` run 5 times prints identical `runs` values every time; then `RUNS = 1` in the gate.
   Blocked by: none
 
@@ -23,5 +23,6 @@ Ordered. One task per run. Each Done check must pass in a cloud run with no API 
   Blocked by: T1
 
 - [ ] **T6 README refresh.** Document the new flags, the eval gate, and the loop, and keep the real-embedding results row marked "run on PC".
+  Also document: old indexes must be rebuilt with `--reset` (doc-id scheme changed in T1), and re-ingest now parses each file before skipping it.
   Done check: every command in the README runs in the cloud with the hash embedder, or is marked PC-only.
   Blocked by: T2, T3, T4, T5
