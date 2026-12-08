@@ -43,14 +43,14 @@ class Reranker:
         scores = list(self.model.rerank(query, [h.chunk.text for h in hits]))
         for h, s in zip(hits, scores):
             h.score = float(s)
-        return sorted(hits, key=lambda h: h.score, reverse=True)
+        return sorted(hits, key=lambda h: (-h.score, h.chunk.chunk_id))
 
 
 def retrieve(index: Index, query: str, top_k: int = 6, candidates: int = 30, reranker: Reranker | None = None) -> list[Hit]:
     vec = [cid for cid, _ in index.vector_search(query, candidates)]
     kw = [cid for cid, _ in index.keyword_search(query, candidates)]
     fused = rrf([vec, kw])
-    order = sorted(fused, key=fused.get, reverse=True)
+    order = sorted(fused, key=lambda cid: (-round(fused[cid], 9), cid))  # ties break by chunk id
     vrank = {cid: i + 1 for i, cid in enumerate(vec)}
     krank = {cid: i + 1 for i, cid in enumerate(kw)}
     hits = [Hit(index.chunks[cid], fused[cid], vrank.get(cid), krank.get(cid)) for cid in order]

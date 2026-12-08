@@ -11,6 +11,8 @@ import json
 import re
 from pathlib import Path
 
+import numpy as np
+
 from .chunking import Chunk
 
 _TOKEN = re.compile(r"[a-z0-9]+")
@@ -22,6 +24,9 @@ _STOP = set(
 
 def tokenize(text: str) -> list[str]:
     return [t for t in _TOKEN.findall(text.lower()) if t not in _STOP]
+
+
+ID_SCHEME = "name+text-v1"  # bump when doc ids change meaning
 
 
 class Index:
@@ -38,19 +43,25 @@ class Index:
         self.chunks: dict[str, Chunk] = {}
         self._load_chunks()
         self._bm25 = None
+        self._matrix = None  # exact-search cache: (chunk ids, unit-normalized embeddings)
 
     # ---------- bookkeeping ----------
     def _check_meta(self):
         meta_path = self.dir / "meta.json"
         if meta_path.exists():
-            built_with = json.loads(meta_path.read_text())["embedder"]
-            if built_with != self.embedder_id:
+            meta = json.loads(meta_path.read_text())
+            if meta["embedder"] != self.embedder_id:
                 raise RuntimeError(
-                    f"Index was built with '{built_with}' but you are using '{self.embedder_id}'. "
+                    f"Index was built with '{meta['embedder']}' but you are using '{self.embedder_id}'. "
                     "Re-run ingest with --reset."
                 )
+            if meta.get("ids") != ID_SCHEME:
+                raise RuntimeError(
+                    "Index was built with an older document-id scheme; re-ingesting would duplicate "
+                    "every document. Re-run ingest with --reset."
+                )
         else:
-            meta_path.write_text(json.dumps({"embedder": self.embedder_id}))
+            meta_path.write_text(json.dumps({"embedder": self.embedder_id, "ids": ID_SCHEME}))
 
     def _load_chunks(self):
         path = self.dir / "chunks.jsonl"
@@ -84,15 +95,36 @@ class Index:
                 f.write(json.dumps(c.to_dict(), ensure_ascii=False) + "\n")
                 self.chunks[c.chunk_id] = c
         self._bm25 = None
+        self._matrix = None
         return len(new)
 
     # ---------- reads ----------
     def vector_search(self, query: str, n: int) -> list[tuple[str, float]]:
+        """Exact cosine search over every stored embedding.
+
+        Chroma's HNSW index is approximate and its build is not repeatable, so the same
+        query could rank differently between runs. Exact search is deterministic and fast
+        enough for document piles of tens of thousands of chunks. Ties break by chunk id.
+        """
         if not self.chunks:
             return []
-        res = self.col.query(query_embeddings=[self.embedder.embed_query(query)], n_results=min(n, len(self.chunks)))
-        # Chroma returns cosine distance; convert to similarity
-        return [(cid, 1.0 - d) for cid, d in zip(res["ids"][0], res["distances"][0])]
+        ids, mat = self._embedding_matrix()
+        q = np.asarray(self.embedder.embed_query(query), dtype=np.float32)
+        q = q / (np.linalg.norm(q) or 1.0)
+        sims = mat @ q
+        ranked = sorted(zip(ids, sims.tolist()), key=lambda x: (-round(x[1], 6), x[0]))
+        return ranked[:n]
+
+    def _embedding_matrix(self) -> tuple[list[str], np.ndarray]:
+        if self._matrix is None:
+            got = self.col.get(include=["embeddings"])
+            order = sorted(range(len(got["ids"])), key=lambda i: got["ids"][i])
+            ids = [got["ids"][i] for i in order]
+            mat = np.asarray([got["embeddings"][i] for i in order], dtype=np.float32)
+            norms = np.linalg.norm(mat, axis=1, keepdims=True)
+            norms[norms == 0] = 1.0
+            self._matrix = (ids, mat / norms)
+        return self._matrix
 
     def keyword_search(self, query: str, n: int) -> list[tuple[str, float]]:
         if not self.chunks:
@@ -100,8 +132,8 @@ class Index:
         if self._bm25 is None:
             from rank_bm25 import BM25Okapi
 
-            self._ids = list(self.chunks)
+            self._ids = sorted(self.chunks)
             self._bm25 = BM25Okapi([tokenize(self.chunks[i].embed_text) for i in self._ids])
         scores = self._bm25.get_scores(tokenize(query))
-        ranked = sorted(zip(self._ids, scores), key=lambda x: x[1], reverse=True)
+        ranked = sorted(zip(self._ids, scores), key=lambda x: (-round(float(x[1]), 6), x[0]))
         return [(cid, float(s)) for cid, s in ranked[:n] if s > 0]

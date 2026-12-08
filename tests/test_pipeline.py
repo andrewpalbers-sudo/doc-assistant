@@ -86,3 +86,57 @@ def test_refusal_counts_as_grounded(assistant):
     hits = assistant.search("dogs in the office")
     ans = answer("dogs?", hits, "fake", client=FakeClient(NOT_FOUND))
     assert ans.grounded and not ans.citations
+
+
+def test_doc_ids_survive_regeneration(tmp_path):
+    """Regenerated PDFs/DOCX get new timestamps; ids come from text, so they must not change."""
+    from docqa.loaders import iter_files, load_file
+
+    ids = []
+    for run in ("a", "b"):
+        out = tmp_path / run
+        subprocess.run([sys.executable, str(ROOT / "scripts/make_sample_corpus.py"), str(out), "1"], check=True,
+                       stdout=subprocess.DEVNULL)
+        ids.append({p.name: load_file(p)[0].doc_id for p in iter_files(out)})
+    assert ids[0] == ids[1]
+
+
+def test_retrieval_is_repeatable(assistant, tmp_path_factory):
+    """Two fresh indexes of the same corpus return identical rankings."""
+    corpus = tmp_path_factory.mktemp("corpus2")
+    subprocess.run([sys.executable, str(ROOT / "scripts/make_sample_corpus.py"), str(corpus), "2"], check=True,
+                   stdout=subprocess.DEVNULL)
+    runs = []
+    for _ in range(2):
+        a = Assistant(Settings(index_dir=tmp_path_factory.mktemp("idx"), embedder="hash", rerank=False))
+        a.ingest(corpus, log=lambda *_: None)
+        runs.append([h.chunk.chunk_id for h in a.search("refund policy for annual plans")])
+    assert runs[0] == runs[1] and runs[0]
+
+
+def test_reingest_skips_regenerated_corpus(assistant, tmp_path):
+    corpus = tmp_path / "c"
+    subprocess.run([sys.executable, str(ROOT / "scripts/make_sample_corpus.py"), str(corpus), "1"], check=True,
+                   stdout=subprocess.DEVNULL)
+    a = Assistant(Settings(index_dir=tmp_path / "idx", embedder="hash", rerank=False))
+    first = a.ingest(corpus, log=lambda *_: None)
+    again = a.ingest(corpus, log=lambda *_: None)
+    assert first["files"] > 0 and again["files"] == 0 and again["skipped"] == first["files"]
+
+
+def test_old_index_requires_reset(tmp_path):
+    import json
+
+    (tmp_path / "idx").mkdir()
+    (tmp_path / "idx" / "meta.json").write_text(json.dumps({"embedder": "hash"}))
+    with pytest.raises(RuntimeError, match="--reset"):
+        Assistant(Settings(index_dir=tmp_path / "idx", embedder="hash", rerank=False))
+    Assistant(Settings(index_dir=tmp_path / "idx", embedder="hash", rerank=False), reset=True)
+
+
+def test_identical_text_files_stay_separate(tmp_path):
+    from docqa.loaders import load_file
+
+    for n in ("a.txt", "b.txt"):
+        (tmp_path / n).write_text("Same policy text in both files.", encoding="utf-8")
+    assert load_file(tmp_path / "a.txt")[0].doc_id != load_file(tmp_path / "b.txt")[0].doc_id

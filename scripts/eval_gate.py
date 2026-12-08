@@ -23,7 +23,7 @@ BASELINE = ROOT / "evals" / "baseline.json"
 TOL = 0.0
 
 
-RUNS = 3  # scores still vary run to run (Chroma index build); TASK.md T1 makes them exact
+RUNS = 1  # exact search + stable tie-breaks: one run is repeatable (T1)
 
 
 def one_run() -> dict:
