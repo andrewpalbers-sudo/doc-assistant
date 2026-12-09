@@ -20,3 +20,8 @@ Lesson: the fresh-context review earns its cost; always run it.
 PR: #2 | Cycles: 4 | Checks: pytest 30/30, eval hit@k 0.938 / mrr 0.815, done-check pass (fake-client tests for all 3 verdicts + 7 malformed replies; plain `eval` output byte-identical before/after) | Reviewer: NOT APPROVED, then APPROVED after fixes
 Friction: the first verdict parser matched verdict words anywhere, so "VERDICT: NOT SUPPORTED" scored as SUPPORTED; the reviewer caught it. The add_repo tool was not in this session, but the repo was already cloned and pushing worked. The judge has never been run against the real API (no key in the cloud).
 Lesson: when parsing LLM output into a metric, require the exact format and treat everything else as invalid, so a parse error can only lower the score; test with negations ("NOT X").
+
+## 2026-12-09 - T3 - DONE
+PR: #3 | Cycles: 2 | Checks: pytest 41/41, eval hit@k 0.938 / mrr 0.815, done-check pass (fake-client tests show fusion of rewrites; flag-off hits byte-identical to main over 150 hit lines) | Reviewer: APPROVED
+Friction: add_repo was again not in the session, but the repo was already cloned and pushing worked. The rewrite has never been run against the real API, and its effect on real-embedding quality is a PC job. With the flag on, an API error fails the search, and `search` costs API calls for short questions.
+Lesson: to prove "unchanged when off", leave the old function untouched, branch around it, and diff a dump of exact hit tuples against main before and after.
