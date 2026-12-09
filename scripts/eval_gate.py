@@ -28,7 +28,7 @@ RUNS = 1  # exact search + stable tie-breaks: one run is repeatable (T1)
 
 def one_run() -> dict:
     with tempfile.TemporaryDirectory() as tmp:
-        a = Assistant(Settings(index_dir=Path(tmp) / "idx", embedder="hash", rerank=False))
+        a = Assistant(Settings(index_dir=Path(tmp) / "idx", embedder="hash", rerank=False, rewrite=False))
         a.ingest(ROOT / "evals" / "fixture_corpus", log=lambda *_: None)
         return run_eval(a, load_evalset(ROOT / "evals" / "sample.jsonl"))["summary"]
 

@@ -18,7 +18,8 @@ from docqa.evaluate import load_evalset, run_eval  # noqa: E402
 from docqa.judge import JUDGE_SYSTEM, judge, parse_verdict  # noqa: E402
 from docqa.loaders import Page  # noqa: E402
 from docqa.pipeline import Assistant  # noqa: E402
-from docqa.retrieve import rrf  # noqa: E402
+from docqa.retrieve import retrieve, retrieve_multi, rrf  # noqa: E402
+from docqa.rewrite import REWRITE_SYSTEM, needs_rewrite, parse_queries  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -271,3 +272,91 @@ def test_cli_eval_with_judge(cli_index, capsys, monkeypatch):
     assert out.count("[SUPPORTED]") == 2
     summary = json.loads(out[out.index("{"):])
     assert summary["supported"] == 1.0 and summary["verdicts"]["SUPPORTED"] == 2
+
+
+# --- T3: query rewriting ----------------------------------------------------
+
+
+class RewriteClient:
+    """Fake client: replies to the rewrite prompt with canned queries, to anything else with an answer."""
+
+    def __init__(self, rewrite_reply: str, answer_reply: str = "Net 45 days from receipt [1]."):
+        self.rewrite_reply, self.answer_reply, self.calls = rewrite_reply, answer_reply, {"rewrite": 0, "answer": 0}
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, **kw):
+        role = "rewrite" if kw["system"] == REWRITE_SYSTEM else "answer"
+        self.calls[role] += 1
+        reply = self.rewrite_reply if role == "rewrite" else self.answer_reply
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=reply)])
+
+
+def _snapshot(hits):
+    return [(h.chunk.chunk_id, h.score, h.vector_rank, h.keyword_rank) for h in hits]
+
+
+def test_parse_queries_strips_numbering_and_duplicates():
+    reply = "1. refund window annual plan\n- How to request a refund\n\n* refund window annual plan\nrefunds\n\"refund fees\"\nextra one"
+    assert parse_queries(reply, "refunds") == ["refund window annual plan", "How to request a refund", "refund fees"]
+    assert parse_queries("", "refunds") == [] and parse_queries("refunds\n  \n", "refunds") == []
+    assert parse_queries("word " * 25, "refunds") == []  # an essay is not a query
+
+
+def test_needs_rewrite_only_for_short_questions():
+    assert needs_rewrite("refunds", 6) and needs_rewrite("payment terms Cascade", 6)
+    assert not needs_rewrite("How many days do customers have to return items for a refund?", 6)
+    assert not needs_rewrite("   ", 6)
+
+
+def test_rewrite_off_is_unchanged_and_makes_no_llm_call(assistant):
+    assert assistant.s.rewrite is False  # off by default
+    for q in ("refunds", "401k", "How many days do customers have to return items for a refund?"):
+        plain = retrieve(assistant.index, q, assistant.s.top_k, assistant.s.candidates, assistant.reranker)
+        assert _snapshot(assistant.search(q, client=ExplodingClient())) == _snapshot(plain)
+        assert assistant.search_queries(q, client=ExplodingClient()) == [q]
+
+
+def test_rewritten_queries_are_fused(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    client = RewriteClient("- 401(k) employer match\n- Cascade payment terms net days")
+    queries = assistant.search_queries("refunds", client=client)
+    assert queries == ["refunds", "401(k) employer match", "Cascade payment terms net days"]
+    hits = assistant.search("refunds", client=client)
+    assert client.calls["rewrite"] == 2
+    assert _snapshot(hits) == _snapshot(retrieve_multi(assistant.index, queries, assistant.s.top_k, assistant.s.candidates))
+    # fusion pulls in passages that only the rewrites find
+    plain = {h.chunk.chunk_id for h in retrieve(assistant.index, "refunds", assistant.s.top_k)}
+    assert {h.chunk.chunk_id for h in hits} - plain
+    # scores are RRF over the vector and keyword rankings of all three queries
+    rankings = [[c for c, _ in assistant.index.vector_search(q, assistant.s.candidates)] for q in queries]
+    rankings += [[c for c, _ in assistant.index.keyword_search(q, assistant.s.candidates)] for q in queries]
+    expected = rrf(rankings)
+    assert all(h.score == expected[h.chunk.chunk_id] for h in hits)
+
+
+def test_retrieve_multi_single_query_matches_retrieve(assistant):
+    for q in ("refunds", "payment terms Cascade"):
+        assert _snapshot(retrieve_multi(assistant.index, [q])) == _snapshot(retrieve(assistant.index, q))
+
+
+def test_rewrite_skips_long_questions(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    q = "How many days do customers have to return items for a refund?"
+    assert _snapshot(assistant.search(q, client=ExplodingClient())) == _snapshot(retrieve(assistant.index, q, assistant.s.top_k))
+
+
+@pytest.mark.parametrize("reply", ["", "refunds", "1. REFUNDS\n- refunds", "word " * 30])
+def test_unusable_rewrite_falls_back_to_plain_search(assistant, monkeypatch, reply):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    client = RewriteClient(reply)
+    hits = assistant.search("refunds", client=client)
+    assert client.calls["rewrite"] == 1
+    assert _snapshot(hits) == _snapshot(retrieve(assistant.index, "refunds", assistant.s.top_k))
+
+
+def test_ask_uses_client_for_rewrite_and_answer(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    client = RewriteClient("Cascade payment terms\nnet days invoice")
+    ans = assistant.ask("payment terms?", client=client)
+    assert client.calls == {"rewrite": 1, "answer": 1}
+    assert ans.grounded and ans.hits

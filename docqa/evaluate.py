@@ -57,7 +57,7 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
     rows, hits_at_k, rr = [], [], []
     for item in items:
         answerable = item.get("answerable", True)
-        hits = assistant.search(item["question"])
+        hits = assistant.search(item["question"], client=client)
         rank = next((i for i, h in enumerate(hits, 1) if _is_match(h, item)), None) if answerable else None
         row = {"question": item["question"], "rank": rank}
         if answerable:
