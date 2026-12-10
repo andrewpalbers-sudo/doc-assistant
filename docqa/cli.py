@@ -43,7 +43,7 @@ def main(argv=None):
     pe = sub.add_parser("eval"); pe.add_argument("file"); pe.add_argument("--answers", action="store_true")
     pe.add_argument("--judge", action="store_true", help="with --answers: grade each answer against its cited passages")
     pe.add_argument("--ablate", action="store_true", help="compare vector-only, keyword-only and hybrid retrieval")
-    pe.add_argument("--out", help="write full results JSON here")
+    pe.add_argument("--out", help="write full results JSON here (with --ablate: {\"ablation\": [per-mode summaries]})")
     sub.add_parser("docs")
     args = p.parse_args(argv)
     if getattr(args, "judge", False) and not args.answers:

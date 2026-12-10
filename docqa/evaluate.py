@@ -105,9 +105,12 @@ def run_ablation(assistant, items: list[dict]) -> list[dict]:
     return [{"mode": m, **run_eval(assistant, items, mode=m)["summary"]} for m in MODES]
 
 
+def _fmt(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.3f}"
+
+
 def ablation_table(rows: list[dict], k: int) -> str:
     """Markdown table of hit@k and MRR per retrieval configuration."""
-    fmt = lambda v: "n/a" if v is None else f"{v:.3f}"  # noqa: E731
     lines = [f"| retrieval | hit@{k} | MRR |", "|---|---|---|"]
-    lines += [f"| {ABLATION_LABELS[r['mode']]} | {fmt(r['hit@k'])} | {fmt(r['mrr'])} |" for r in rows]
+    lines += [f"| {ABLATION_LABELS[r['mode']]} | {_fmt(r['hit@k'])} | {_fmt(r['mrr'])} |" for r in rows]
     return "\n".join(lines)
