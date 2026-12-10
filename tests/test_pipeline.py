@@ -18,7 +18,8 @@ from docqa.evaluate import load_evalset, run_eval  # noqa: E402
 from docqa.judge import JUDGE_SYSTEM, judge, parse_verdict  # noqa: E402
 from docqa.loaders import Page  # noqa: E402
 from docqa.pipeline import Assistant  # noqa: E402
-from docqa.retrieve import rrf  # noqa: E402
+from docqa.retrieve import retrieve, retrieve_multi, rrf  # noqa: E402
+from docqa.rewrite import REWRITE_SYSTEM, needs_rewrite, parse_queries  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -271,6 +272,94 @@ def test_cli_eval_with_judge(cli_index, capsys, monkeypatch):
     assert out.count("[SUPPORTED]") == 2
     summary = json.loads(out[out.index("{"):])
     assert summary["supported"] == 1.0 and summary["verdicts"]["SUPPORTED"] == 2
+
+
+# --- T3: query rewriting ----------------------------------------------------
+
+
+class RewriteClient:
+    """Fake client: replies to the rewrite prompt with canned queries, to anything else with an answer."""
+
+    def __init__(self, rewrite_reply: str, answer_reply: str = "Net 45 days from receipt [1]."):
+        self.rewrite_reply, self.answer_reply, self.calls = rewrite_reply, answer_reply, {"rewrite": 0, "answer": 0}
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, **kw):
+        role = "rewrite" if kw["system"] == REWRITE_SYSTEM else "answer"
+        self.calls[role] += 1
+        reply = self.rewrite_reply if role == "rewrite" else self.answer_reply
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=reply)])
+
+
+def _snapshot(hits):
+    return [(h.chunk.chunk_id, h.score, h.vector_rank, h.keyword_rank) for h in hits]
+
+
+def test_parse_queries_strips_numbering_and_duplicates():
+    reply = "1. refund window annual plan\n- How to request a refund\n\n* refund window annual plan\nrefunds\n\"refund fees\"\nextra one"
+    assert parse_queries(reply, "refunds") == ["refund window annual plan", "How to request a refund", "refund fees"]
+    assert parse_queries("", "refunds") == [] and parse_queries("refunds\n  \n", "refunds") == []
+    assert parse_queries("word " * 25, "refunds") == []  # an essay is not a query
+
+
+def test_needs_rewrite_only_for_short_questions():
+    assert needs_rewrite("refunds", 6) and needs_rewrite("payment terms Cascade", 6)
+    assert not needs_rewrite("How many days do customers have to return items for a refund?", 6)
+    assert not needs_rewrite("   ", 6)
+
+
+def test_rewrite_off_is_unchanged_and_makes_no_llm_call(assistant):
+    assert assistant.s.rewrite is False  # off by default
+    for q in ("refunds", "401k", "How many days do customers have to return items for a refund?"):
+        plain = retrieve(assistant.index, q, assistant.s.top_k, assistant.s.candidates, assistant.reranker)
+        assert _snapshot(assistant.search(q, client=ExplodingClient())) == _snapshot(plain)
+        assert assistant.search_queries(q, client=ExplodingClient()) == [q]
+
+
+def test_rewritten_queries_are_fused(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    client = RewriteClient("- 401(k) employer match\n- Cascade payment terms net days")
+    queries = assistant.search_queries("refunds", client=client)
+    assert queries == ["refunds", "401(k) employer match", "Cascade payment terms net days"]
+    hits = assistant.search("refunds", client=client)
+    assert client.calls["rewrite"] == 2
+    assert _snapshot(hits) == _snapshot(retrieve_multi(assistant.index, queries, assistant.s.top_k, assistant.s.candidates))
+    # fusion pulls in passages that only the rewrites find
+    plain = {h.chunk.chunk_id for h in retrieve(assistant.index, "refunds", assistant.s.top_k)}
+    assert {h.chunk.chunk_id for h in hits} - plain
+    # scores are RRF over the vector and keyword rankings of all three queries
+    rankings = [[c for c, _ in assistant.index.vector_search(q, assistant.s.candidates)] for q in queries]
+    rankings += [[c for c, _ in assistant.index.keyword_search(q, assistant.s.candidates)] for q in queries]
+    expected = rrf(rankings)
+    assert all(h.score == expected[h.chunk.chunk_id] for h in hits)
+
+
+def test_retrieve_multi_single_query_matches_retrieve(assistant):
+    for q in ("refunds", "payment terms Cascade"):
+        assert _snapshot(retrieve_multi(assistant.index, [q])) == _snapshot(retrieve(assistant.index, q))
+
+
+def test_rewrite_skips_long_questions(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    q = "How many days do customers have to return items for a refund?"
+    assert _snapshot(assistant.search(q, client=ExplodingClient())) == _snapshot(retrieve(assistant.index, q, assistant.s.top_k))
+
+
+@pytest.mark.parametrize("reply", ["", "refunds", "1. REFUNDS\n- refunds", "word " * 30])
+def test_unusable_rewrite_falls_back_to_plain_search(assistant, monkeypatch, reply):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    client = RewriteClient(reply)
+    hits = assistant.search("refunds", client=client)
+    assert client.calls["rewrite"] == 1
+    assert _snapshot(hits) == _snapshot(retrieve(assistant.index, "refunds", assistant.s.top_k))
+
+
+def test_ask_uses_client_for_rewrite_and_answer(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    client = RewriteClient("Cascade payment terms\nnet days invoice")
+    ans = assistant.ask("payment terms?", client=client)
+    assert client.calls == {"rewrite": 1, "answer": 1}
+    assert ans.grounded and ans.hits
 
 
 # --- T4: tables in Word files ---------------------------------------------------------
@@ -543,3 +632,107 @@ def test_mcp_serve_survives_hostile_lines(mcp, monkeypatch):
     out = io.StringIO()
     serve(mcp, io.StringIO(json.dumps({"jsonrpc": "2.0", "id": 5, "method": "ping"}) + "\n"), out)
     assert json.loads(out.getvalue())["error"] == {"code": -32603, "message": "internal error"}
+
+# --- T9: numeric grounding check ------------------------------------------------------
+
+from docqa.chunking import Chunk  # noqa: E402
+from docqa.grounding import normalize_number, split_sentences, unsupported_numbers  # noqa: E402
+from docqa.retrieve import Hit  # noqa: E402
+
+
+def _hits(*passages: str) -> list[Hit]:
+    return [Hit(Chunk(f"c{i}", f"d{i}", f"doc{i}.pdf", i, p, p), 1.0, i, i) for i, p in enumerate(passages, 1)]
+
+
+def _ask(reply: str, *passages: str):
+    return answer("q?", _hits(*passages), "fake", client=FakeClient(reply))
+
+
+class SequenceClient:
+    """Returns the given replies in order, one per call."""
+
+    def __init__(self, replies: list[str]):
+        it = iter(replies)
+        self.messages = SimpleNamespace(create=lambda **kw: SimpleNamespace(content=[SimpleNamespace(type="text", text=next(it))]))
+
+
+def test_numbers_supported_figure():
+    ans = _ask("Refunds are issued within 30 days of purchase [1].", "Refunds are issued within 30 days of purchase.")
+    assert ans.unsupported_numbers == [] and ans.grounded
+
+
+def test_numbers_absent_from_cited_passage():
+    ans = _ask("Refunds are issued within 45 days [1].", "Refunds are issued within 30 days of purchase.")
+    assert ans.unsupported_numbers == ["45"]
+    assert ans.grounded  # citation checks are unchanged; the number check is separate
+
+
+def test_numbers_match_across_formats():
+    passage = "The late fee is 1200 dollars. The match is 4 percent. The deposit is $750.00."
+    ans = _ask("The late fee is $1,200 [1]. The match is 4% [1]. The deposit is 750 [1].", passage)
+    assert ans.unsupported_numbers == []
+    assert normalize_number("1,200.00") == normalize_number("1200") == "1200"
+    assert normalize_number("0.50") == "0.5" and normalize_number("100") == "100"
+
+
+def test_numbers_refusal_has_none():
+    ans = _ask(NOT_FOUND, "Office hours are 9 to 5.")
+    assert ans.unsupported_numbers == [] and not ans.citations
+
+
+def test_numbers_sentence_citing_several_passages():
+    passages = ("The deposit is $500.", "Monthly rent is $1,800.", "Parking costs $75 a month.")
+    ans = _ask("The deposit is $500 and rent is $1,800 [1][2].", *passages)
+    assert ans.unsupported_numbers == []
+    ans = _ask("The deposit is $500, rent is $1,800 and parking is $75 [1][2].", *passages)
+    assert ans.unsupported_numbers == ["75"]  # only in passage 3, which this sentence does not cite
+
+
+def test_numbers_checked_per_sentence_not_per_answer():
+    passages = ("The deposit is $500.", "Parking costs $75 a month.")
+    ans = _ask("The deposit is $500 [1]. Parking is $75 [1]. See also [2].", *passages)
+    assert ans.unsupported_numbers == ["75"]
+
+
+def test_numbers_citation_placement_and_invalid_citations():
+    passages = ("Net 45 days from receipt.",)
+    assert _ask("Payment is due in 45 days. [1]", *passages).unsupported_numbers == []  # citation after the period
+    assert _ask("Payment is due in 45 days [9].", *passages).unsupported_numbers == ["45"]  # no valid citation
+    assert _ask("Payment is due in 45 days.", *passages).unsupported_numbers == ["45"]  # uncited sentence
+    assert _ask("Terms are in the contract [1].", *passages).unsupported_numbers == []  # "[1]" is not a figure
+
+
+def test_numbers_decimals_do_not_split_sentences():
+    assert split_sentences("Rate is 2.5% [1].\nNext line [2]. [3]") == ["Rate is 2.5% [1].", "Next line [2]. [3]"]
+    assert unsupported_numbers("Rate is 2.5% [1].", {1: "The rate is 2.50 percent."}) == []
+    assert unsupported_numbers("Rate is 2.5% [1].", {1: "The rate is 25 percent."}) == ["2.5"]
+
+
+def test_eval_reports_share_without_unsupported_numbers(assistant):
+    items = [{"question": "refund window?", "doc": "refund"}, {"question": "late fee?", "doc": "refund"},
+             {"question": "dogs?", "answerable": False}]
+    client = SequenceClient(["Every policy applies [1].", "The fee is 987654321 dollars [1].", NOT_FOUND])
+    res = run_eval(assistant, items, with_answers=True, client=client)
+    assert [r["unsupported_numbers"] for r in res["rows"]] == [[], ["987654321"], []]
+    assert res["summary"]["numbers"] == 0.5  # refusals are not counted
+
+
+def test_cli_ask_warns_on_unsupported_numbers(cli_index, capsys, monkeypatch):
+    from docqa.cli import main
+
+    client = FakeClient("The fee is 987654321 dollars [1].")
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=lambda: client))
+    capsys.readouterr()
+    main(["ask", "What is the late fee?"])
+    assert "WARNING: numbers not found in the passages their sentence cites: ['987654321']" in capsys.readouterr().out
+    client = FakeClient("See the policy [1].")
+    main(["ask", "What is the late fee?"])
+    assert "numbers not found" not in capsys.readouterr().out
+
+
+def test_numbers_ignore_list_markers_and_abbreviations():
+    passage = "The deposit is $500. Rent is $1,800, due on the 5th."
+    ans = _ask("Key points:\n1. The deposit is $500 [1].\n2) Rent is $1,800 [1].\n- Due on day 5 [1].", passage)
+    assert ans.unsupported_numbers == []
+    assert _ask("Rent is due on day 5, e.g. by the 5th [1].", passage).unsupported_numbers == []
+    assert _ask("Key points:\n1. The deposit is $600 [1].", passage).unsupported_numbers == ["600"]

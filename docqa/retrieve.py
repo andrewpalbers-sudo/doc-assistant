@@ -57,3 +57,29 @@ def retrieve(index: Index, query: str, top_k: int = 6, candidates: int = 30, rer
     if reranker and hits:
         hits = reranker.rerank(query, hits[: max(top_k * 3, 15)])
     return hits[:top_k]
+
+
+def _best_ranks(rankings: list[list[str]]) -> dict[str, int]:
+    best: dict[str, int] = {}
+    for ranking in rankings:
+        for rank, cid in enumerate(ranking, start=1):
+            best[cid] = min(rank, best.get(cid, rank))
+    return best
+
+
+def retrieve_multi(index: Index, queries: list[str], top_k: int = 6, candidates: int = 30,
+                   reranker: Reranker | None = None) -> list[Hit]:
+    """Retrieve for several queries and fuse all their vector and keyword rankings with RRF.
+
+    queries[0] is the user's own question; the reranker scores against it. A Hit's
+    vector_rank / keyword_rank is its best rank across the queries.
+    """
+    vecs = [[cid for cid, _ in index.vector_search(q, candidates)] for q in queries]
+    kws = [[cid for cid, _ in index.keyword_search(q, candidates)] for q in queries]
+    fused = rrf(vecs + kws)
+    order = sorted(fused, key=lambda cid: (-round(fused[cid], 9), cid))  # ties break by chunk id
+    vrank, krank = _best_ranks(vecs), _best_ranks(kws)
+    hits = [Hit(index.chunks[cid], fused[cid], vrank.get(cid), krank.get(cid)) for cid in order]
+    if reranker and hits:
+        hits = reranker.rerank(queries[0], hits[: max(top_k * 3, 15)])
+    return hits[:top_k]

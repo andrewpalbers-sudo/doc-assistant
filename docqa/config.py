@@ -30,6 +30,9 @@ class Settings:
     rerank: bool = field(default_factory=lambda: os.getenv("DOCQA_RERANK", "1") == "1")
     rerank_model: str = field(default_factory=lambda: os.getenv("DOCQA_RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2"))
     llm_model: str = field(default_factory=lambda: os.getenv("DOCQA_LLM_MODEL", "claude-sonnet-5-5"))
+    # Query rewriting (off by default): short questions become 2-3 LLM-written queries fused with RRF.
+    rewrite: bool = field(default_factory=lambda: os.getenv("DOCQA_REWRITE", "0") == "1")
+    rewrite_max_words: int = field(default_factory=lambda: int(os.getenv("DOCQA_REWRITE_MAX_WORDS", "6")))
     chunk_words: int = field(default_factory=lambda: int(os.getenv("DOCQA_CHUNK_WORDS", "220")))
     overlap_words: int = field(default_factory=lambda: int(os.getenv("DOCQA_OVERLAP_WORDS", "40")))
     candidates: int = 30  # pulled from each retriever before fusion
