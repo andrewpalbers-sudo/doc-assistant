@@ -8,7 +8,8 @@ from .chunking import chunk_page
 from .config import Settings
 from .embeddings import get_embedder
 from .loaders import iter_files, load_file
-from .retrieve import Reranker, retrieve
+from .retrieve import Reranker, retrieve, retrieve_multi
+from .rewrite import needs_rewrite, rewrite_queries
 from .store import Index
 
 
@@ -50,10 +51,22 @@ class Assistant:
                 log(f"  ! failed {path.name}: {e}")
         return stats
 
-    def search(self, question: str, top_k: int | None = None, mode: str = "hybrid"):
-        return retrieve(self.index, question, top_k or self.s.top_k, self.s.candidates, self.reranker, mode=mode)
+    def search(self, question: str, top_k: int | None = None, client=None, mode: str = "hybrid"):
+        k = top_k or self.s.top_k
+        if mode != "hybrid":  # ablation: one retriever on the original question, no rewrite
+            return retrieve(self.index, question, k, self.s.candidates, self.reranker, mode=mode)
+        queries = self.search_queries(question, client)
+        if len(queries) == 1:  # no rewrite: the original single-query path, unchanged
+            return retrieve(self.index, question, k, self.s.candidates, self.reranker)
+        return retrieve_multi(self.index, queries, k, self.s.candidates, self.reranker)
+
+    def search_queries(self, question: str, client=None) -> list[str]:
+        """The question itself, plus LLM rewrites when DOCQA_REWRITE is on and the question is short."""
+        if not (self.s.rewrite and needs_rewrite(question, self.s.rewrite_max_words)):
+            return [question]
+        return [question] + rewrite_queries(question, self.s.llm_model, client=client)
 
     def ask(self, question: str, client=None):
         from .answer import answer
 
-        return answer(question, self.search(question), self.s.llm_model, client=client)
+        return answer(question, self.search(question, client=client), self.s.llm_model, client=client)

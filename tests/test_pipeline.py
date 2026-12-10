@@ -18,7 +18,8 @@ from docqa.evaluate import load_evalset, run_eval  # noqa: E402
 from docqa.judge import JUDGE_SYSTEM, judge, parse_verdict  # noqa: E402
 from docqa.loaders import Page  # noqa: E402
 from docqa.pipeline import Assistant  # noqa: E402
-from docqa.retrieve import rrf  # noqa: E402
+from docqa.retrieve import retrieve, retrieve_multi, rrf  # noqa: E402
+from docqa.rewrite import REWRITE_SYSTEM, needs_rewrite, parse_queries  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -273,6 +274,94 @@ def test_cli_eval_with_judge(cli_index, capsys, monkeypatch):
     assert summary["supported"] == 1.0 and summary["verdicts"]["SUPPORTED"] == 2
 
 
+# --- T3: query rewriting ----------------------------------------------------
+
+
+class RewriteClient:
+    """Fake client: replies to the rewrite prompt with canned queries, to anything else with an answer."""
+
+    def __init__(self, rewrite_reply: str, answer_reply: str = "Net 45 days from receipt [1]."):
+        self.rewrite_reply, self.answer_reply, self.calls = rewrite_reply, answer_reply, {"rewrite": 0, "answer": 0}
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, **kw):
+        role = "rewrite" if kw["system"] == REWRITE_SYSTEM else "answer"
+        self.calls[role] += 1
+        reply = self.rewrite_reply if role == "rewrite" else self.answer_reply
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=reply)])
+
+
+def _snapshot(hits):
+    return [(h.chunk.chunk_id, h.score, h.vector_rank, h.keyword_rank) for h in hits]
+
+
+def test_parse_queries_strips_numbering_and_duplicates():
+    reply = "1. refund window annual plan\n- How to request a refund\n\n* refund window annual plan\nrefunds\n\"refund fees\"\nextra one"
+    assert parse_queries(reply, "refunds") == ["refund window annual plan", "How to request a refund", "refund fees"]
+    assert parse_queries("", "refunds") == [] and parse_queries("refunds\n  \n", "refunds") == []
+    assert parse_queries("word " * 25, "refunds") == []  # an essay is not a query
+
+
+def test_needs_rewrite_only_for_short_questions():
+    assert needs_rewrite("refunds", 6) and needs_rewrite("payment terms Cascade", 6)
+    assert not needs_rewrite("How many days do customers have to return items for a refund?", 6)
+    assert not needs_rewrite("   ", 6)
+
+
+def test_rewrite_off_is_unchanged_and_makes_no_llm_call(assistant):
+    assert assistant.s.rewrite is False  # off by default
+    for q in ("refunds", "401k", "How many days do customers have to return items for a refund?"):
+        plain = retrieve(assistant.index, q, assistant.s.top_k, assistant.s.candidates, assistant.reranker)
+        assert _snapshot(assistant.search(q, client=ExplodingClient())) == _snapshot(plain)
+        assert assistant.search_queries(q, client=ExplodingClient()) == [q]
+
+
+def test_rewritten_queries_are_fused(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    client = RewriteClient("- 401(k) employer match\n- Cascade payment terms net days")
+    queries = assistant.search_queries("refunds", client=client)
+    assert queries == ["refunds", "401(k) employer match", "Cascade payment terms net days"]
+    hits = assistant.search("refunds", client=client)
+    assert client.calls["rewrite"] == 2
+    assert _snapshot(hits) == _snapshot(retrieve_multi(assistant.index, queries, assistant.s.top_k, assistant.s.candidates))
+    # fusion pulls in passages that only the rewrites find
+    plain = {h.chunk.chunk_id for h in retrieve(assistant.index, "refunds", assistant.s.top_k)}
+    assert {h.chunk.chunk_id for h in hits} - plain
+    # scores are RRF over the vector and keyword rankings of all three queries
+    rankings = [[c for c, _ in assistant.index.vector_search(q, assistant.s.candidates)] for q in queries]
+    rankings += [[c for c, _ in assistant.index.keyword_search(q, assistant.s.candidates)] for q in queries]
+    expected = rrf(rankings)
+    assert all(h.score == expected[h.chunk.chunk_id] for h in hits)
+
+
+def test_retrieve_multi_single_query_matches_retrieve(assistant):
+    for q in ("refunds", "payment terms Cascade"):
+        assert _snapshot(retrieve_multi(assistant.index, [q])) == _snapshot(retrieve(assistant.index, q))
+
+
+def test_rewrite_skips_long_questions(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    q = "How many days do customers have to return items for a refund?"
+    assert _snapshot(assistant.search(q, client=ExplodingClient())) == _snapshot(retrieve(assistant.index, q, assistant.s.top_k))
+
+
+@pytest.mark.parametrize("reply", ["", "refunds", "1. REFUNDS\n- refunds", "word " * 30])
+def test_unusable_rewrite_falls_back_to_plain_search(assistant, monkeypatch, reply):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    client = RewriteClient(reply)
+    hits = assistant.search("refunds", client=client)
+    assert client.calls["rewrite"] == 1
+    assert _snapshot(hits) == _snapshot(retrieve(assistant.index, "refunds", assistant.s.top_k))
+
+
+def test_ask_uses_client_for_rewrite_and_answer(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    client = RewriteClient("Cascade payment terms\nnet days invoice")
+    ans = assistant.ask("payment terms?", client=client)
+    assert client.calls == {"rewrite": 1, "answer": 1}
+    assert ans.grounded and ans.hits
+
+
 # --- T4: tables in Word files ---------------------------------------------------------
 
 
@@ -383,6 +472,270 @@ def test_overlap_tail_mixes_rows_and_prose_by_line():
     assert _overlap_tail(["x y z w", "p | q r"], 4) == "p | q r"
 
 
+# --- T7: MCP server for search --------------------------------------------------------
+
+import io  # noqa: E402
+import json  # noqa: E402
+
+from docqa.mcp_server import MCPServer, serve  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def mcp(tmp_path_factory):
+    from reportlab.pdfgen import canvas
+
+    corpus = tmp_path_factory.mktemp("mcp_corpus")
+    c = canvas.Canvas(str(corpus / "Lease_Terms.pdf"))
+    for text in ("Section 1. The tenant pays rent on the first day of each month.",
+                 "Section 2. Pets: one cat or one dog under 30 pounds, with a pet deposit of 400 dollars.",
+                 "Section 3. Either party may end the lease with 60 days written notice."):
+        c.drawString(72, 720, text)
+        c.showPage()
+    c.save()
+    (corpus / "parking.txt").write_text("Visitor parking is allowed in spaces marked V until 10 pm.", encoding="utf-8")
+    a = Assistant(Settings(index_dir=tmp_path_factory.mktemp("mcp_idx"), embedder="hash", rerank=False))
+    assert a.ingest(corpus, log=lambda *_: None)["failed"] == 0
+    return MCPServer(a)
+
+
+def _rpc(server, method, params=None, msg_id=1):
+    msg = {"jsonrpc": "2.0", "id": msg_id, "method": method}
+    if params is not None:
+        msg["params"] = params
+    return server.handle(msg)
+
+
+def _call(server, name, arguments):
+    return _rpc(server, "tools/call", {"name": name, "arguments": arguments})["result"]
+
+
+def test_mcp_initialize_and_list_tools(mcp):
+    init = _rpc(mcp, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t"}})
+    assert init["id"] == 1 and init["result"]["capabilities"] == {"tools": {}}
+    assert init["result"]["protocolVersion"] == "2025-06-18" and init["result"]["serverInfo"]["name"] == "docqa"
+    assert mcp.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+    tools = {t["name"]: t for t in _rpc(mcp, "tools/list")["result"]["tools"]}
+    assert set(tools) == {"search_documents", "list_documents"}
+    schema = tools["search_documents"]["inputSchema"]
+    assert schema["required"] == ["query"] and schema["properties"]["k"]["maximum"] == 20
+    assert schema["properties"]["k"]["minimum"] == 1 and schema["properties"]["query"]["type"] == "string"
+    assert tools["list_documents"]["inputSchema"]["type"] == "object"
+    assert all("Returns" in t["description"] for t in tools.values())
+
+
+def test_mcp_search_returns_file_and_page(mcp):
+    res = _call(mcp, "search_documents", {"query": "pet deposit for a dog", "k": 3})
+    assert res["isError"] is False
+    top = res["structuredContent"]["passages"][0]
+    assert (top["file"], top["page"], top["rank"]) == ("Lease_Terms.pdf", 2, 1) and "400 dollars" in top["text"]
+    assert len(res["structuredContent"]["passages"]) <= 3
+    assert json.loads(res["content"][0]["text"]) == res["structuredContent"]
+    default = _call(mcp, "search_documents", {"query": "notice to end the lease"})
+    assert default["structuredContent"]["passages"][0]["page"] == 3
+
+
+def test_mcp_list_documents(mcp):
+    res = _call(mcp, "list_documents", {})
+    assert res["structuredContent"] == {"documents": [{"file": "Lease_Terms.pdf", "pages": 3}, {"file": "parking.txt", "pages": 1}], "count": 2}
+    assert _rpc(mcp, "tools/call", {"name": "list_documents"})["result"]["isError"] is False  # arguments omitted
+
+
+@pytest.mark.parametrize("arguments, message", [
+    ({"query": ""}, "must not be empty"),
+    ({"query": "   "}, "must not be empty"),
+    ({}, "query must be a string"),
+    ({"query": 42}, "query must be a string"),
+    ({"query": "rent", "k": 0}, "between 1 and 20"),
+    ({"query": "rent", "k": 21}, "between 1 and 20"),
+    ({"query": "rent", "k": "5"}, "k must be an integer"),
+    ({"query": "rent", "k": 2.5}, "k must be an integer"),
+    ({"query": "rent", "k": True}, "k must be an integer"),
+    ({"query": "rent", "top": 3}, "unknown argument"),
+])
+def test_mcp_search_invalid_input_is_error_result(mcp, arguments, message):
+    res = _call(mcp, "search_documents", arguments)
+    assert res["isError"] is True and message in res["content"][0]["text"]
+    assert "structuredContent" not in res
+
+
+def test_mcp_protocol_errors(mcp):
+    assert _call(mcp, "list_documents", {"x": 1})["isError"] is True
+    assert _rpc(mcp, "tools/call", {"name": "search_documents", "arguments": ["rent"]})["result"]["isError"] is True
+    assert _rpc(mcp, "tools/call", {"name": "delete_everything", "arguments": {}})["error"]["code"] == -32602
+    assert _rpc(mcp, "resources/list")["error"]["code"] == -32601
+    assert mcp.handle({"id": 3, "method": "ping"})["error"]["code"] == -32600  # missing jsonrpc
+    assert mcp.handle([1, 2])["error"]["code"] == -32600
+    assert _rpc(mcp, "ping", msg_id="abc") == {"jsonrpc": "2.0", "id": "abc", "result": {}}
+
+
+def test_mcp_tool_crash_is_internal_error_not_exit(mcp, monkeypatch):
+    def boom(*a, **kw):
+        raise KeyError("index broke")
+
+    monkeypatch.setattr(mcp.assistant, "search", boom)
+    reply = _rpc(mcp, "tools/call", {"name": "search_documents", "arguments": {"query": "rent"}}, msg_id=9)
+    assert reply == {"jsonrpc": "2.0", "id": 9, "error": {"code": -32603, "message": "internal error"}}
+
+
+def test_mcp_serve_stdio_loop(mcp):
+    lines = [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+        json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        "{not json",
+        "",
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "search_documents", "arguments": {"query": "visitor parking", "k": 1}}}),
+    ]
+    out = io.StringIO()
+    serve(mcp, io.StringIO("\n".join(lines) + "\n"), out)
+    replies = [json.loads(l) for l in out.getvalue().splitlines()]
+    assert [r.get("id") for r in replies] == [1, None, 2]
+    assert replies[1]["error"]["code"] == -32700
+    assert replies[2]["result"]["structuredContent"]["passages"][0]["file"] == "parking.txt"
+
+
+def test_cli_mcp_command(cli_index, monkeypatch, capsys):
+    from docqa.cli import main
+
+    req = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_documents", "arguments": {}}}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(req) + "\n"))
+    capsys.readouterr()
+    main(["mcp"])
+    reply = json.loads(capsys.readouterr().out)
+    assert reply["result"]["structuredContent"]["count"] > 0
+
+
+def test_mcp_bad_tool_names_and_versions(mcp):
+    for name in (["x"], {"a": 1}, None, 7):
+        assert _rpc(mcp, "tools/call", {"name": name, "arguments": {}})["error"]["code"] == -32602
+    assert _rpc(mcp, "initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == "2025-06-18"
+    assert _rpc(mcp, "initialize", {"protocolVersion": "2024-11-05"})["result"]["protocolVersion"] == "2024-11-05"
+    assert _call(mcp, "search_documents", {"query": "rent", "k": 2.0})["isError"] is False
+
+
+def test_mcp_serve_survives_hostile_lines(mcp, monkeypatch):
+    lines = [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": ["x"]}}),
+        "[" * 100000,
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+    ]
+    out = io.StringIO()
+    serve(mcp, io.StringIO("\n".join(lines) + "\n"), out)
+    replies = [json.loads(l) for l in out.getvalue().splitlines()]
+    assert [r["error"]["code"] for r in replies[:2]] == [-32602, -32700]
+    assert replies[2] == {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+    def boom(message):
+        raise RuntimeError("handler bug")
+
+    monkeypatch.setattr(mcp, "handle", boom)
+    out = io.StringIO()
+    serve(mcp, io.StringIO(json.dumps({"jsonrpc": "2.0", "id": 5, "method": "ping"}) + "\n"), out)
+    assert json.loads(out.getvalue())["error"] == {"code": -32603, "message": "internal error"}
+
+# --- T9: numeric grounding check ------------------------------------------------------
+
+from docqa.chunking import Chunk  # noqa: E402
+from docqa.grounding import normalize_number, split_sentences, unsupported_numbers  # noqa: E402
+from docqa.retrieve import Hit  # noqa: E402
+
+
+def _hits(*passages: str) -> list[Hit]:
+    return [Hit(Chunk(f"c{i}", f"d{i}", f"doc{i}.pdf", i, p, p), 1.0, i, i) for i, p in enumerate(passages, 1)]
+
+
+def _ask(reply: str, *passages: str):
+    return answer("q?", _hits(*passages), "fake", client=FakeClient(reply))
+
+
+class SequenceClient:
+    """Returns the given replies in order, one per call."""
+
+    def __init__(self, replies: list[str]):
+        it = iter(replies)
+        self.messages = SimpleNamespace(create=lambda **kw: SimpleNamespace(content=[SimpleNamespace(type="text", text=next(it))]))
+
+
+def test_numbers_supported_figure():
+    ans = _ask("Refunds are issued within 30 days of purchase [1].", "Refunds are issued within 30 days of purchase.")
+    assert ans.unsupported_numbers == [] and ans.grounded
+
+
+def test_numbers_absent_from_cited_passage():
+    ans = _ask("Refunds are issued within 45 days [1].", "Refunds are issued within 30 days of purchase.")
+    assert ans.unsupported_numbers == ["45"]
+    assert ans.grounded  # citation checks are unchanged; the number check is separate
+
+
+def test_numbers_match_across_formats():
+    passage = "The late fee is 1200 dollars. The match is 4 percent. The deposit is $750.00."
+    ans = _ask("The late fee is $1,200 [1]. The match is 4% [1]. The deposit is 750 [1].", passage)
+    assert ans.unsupported_numbers == []
+    assert normalize_number("1,200.00") == normalize_number("1200") == "1200"
+    assert normalize_number("0.50") == "0.5" and normalize_number("100") == "100"
+
+
+def test_numbers_refusal_has_none():
+    ans = _ask(NOT_FOUND, "Office hours are 9 to 5.")
+    assert ans.unsupported_numbers == [] and not ans.citations
+
+
+def test_numbers_sentence_citing_several_passages():
+    passages = ("The deposit is $500.", "Monthly rent is $1,800.", "Parking costs $75 a month.")
+    ans = _ask("The deposit is $500 and rent is $1,800 [1][2].", *passages)
+    assert ans.unsupported_numbers == []
+    ans = _ask("The deposit is $500, rent is $1,800 and parking is $75 [1][2].", *passages)
+    assert ans.unsupported_numbers == ["75"]  # only in passage 3, which this sentence does not cite
+
+
+def test_numbers_checked_per_sentence_not_per_answer():
+    passages = ("The deposit is $500.", "Parking costs $75 a month.")
+    ans = _ask("The deposit is $500 [1]. Parking is $75 [1]. See also [2].", *passages)
+    assert ans.unsupported_numbers == ["75"]
+
+
+def test_numbers_citation_placement_and_invalid_citations():
+    passages = ("Net 45 days from receipt.",)
+    assert _ask("Payment is due in 45 days. [1]", *passages).unsupported_numbers == []  # citation after the period
+    assert _ask("Payment is due in 45 days [9].", *passages).unsupported_numbers == ["45"]  # no valid citation
+    assert _ask("Payment is due in 45 days.", *passages).unsupported_numbers == ["45"]  # uncited sentence
+    assert _ask("Terms are in the contract [1].", *passages).unsupported_numbers == []  # "[1]" is not a figure
+
+
+def test_numbers_decimals_do_not_split_sentences():
+    assert split_sentences("Rate is 2.5% [1].\nNext line [2]. [3]") == ["Rate is 2.5% [1].", "Next line [2]. [3]"]
+    assert unsupported_numbers("Rate is 2.5% [1].", {1: "The rate is 2.50 percent."}) == []
+    assert unsupported_numbers("Rate is 2.5% [1].", {1: "The rate is 25 percent."}) == ["2.5"]
+
+
+def test_eval_reports_share_without_unsupported_numbers(assistant):
+    items = [{"question": "refund window?", "doc": "refund"}, {"question": "late fee?", "doc": "refund"},
+             {"question": "dogs?", "answerable": False}]
+    client = SequenceClient(["Every policy applies [1].", "The fee is 987654321 dollars [1].", NOT_FOUND])
+    res = run_eval(assistant, items, with_answers=True, client=client)
+    assert [r["unsupported_numbers"] for r in res["rows"]] == [[], ["987654321"], []]
+    assert res["summary"]["numbers"] == 0.5  # refusals are not counted
+
+
+def test_cli_ask_warns_on_unsupported_numbers(cli_index, capsys, monkeypatch):
+    from docqa.cli import main
+
+    client = FakeClient("The fee is 987654321 dollars [1].")
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=lambda: client))
+    capsys.readouterr()
+    main(["ask", "What is the late fee?"])
+    assert "WARNING: numbers not found in the passages their sentence cites: ['987654321']" in capsys.readouterr().out
+    client = FakeClient("See the policy [1].")
+    main(["ask", "What is the late fee?"])
+    assert "numbers not found" not in capsys.readouterr().out
+
+
+def test_numbers_ignore_list_markers_and_abbreviations():
+    passage = "The deposit is $500. Rent is $1,800, due on the 5th."
+    ans = _ask("Key points:\n1. The deposit is $500 [1].\n2) Rent is $1,800 [1].\n- Due on day 5 [1].", passage)
+    assert ans.unsupported_numbers == []
+    assert _ask("Rent is due on day 5, e.g. by the 5th [1].", passage).unsupported_numbers == []
+    assert _ask("Key points:\n1. The deposit is $600 [1].", passage).unsupported_numbers == ["600"]
 # --- T8: retrieval ablation table -----------------------------------------------------
 
 from docqa.evaluate import ablation_table, run_ablation  # noqa: E402
@@ -458,3 +811,13 @@ def test_cli_eval_ablate(cli_index, capsys):
     with pytest.raises(SystemExit) as e:
         main(["eval", str(ROOT / "evals/sample.jsonl"), "--ablate", "--answers"])
     assert e.value.code == 2
+
+
+def test_ablation_modes_never_rewrite(ablation_assistant, monkeypatch):
+    monkeypatch.setattr(ablation_assistant.s, "rewrite", True)
+    q = "form QX-7741"  # short enough that hybrid search would ask the LLM for rewrites
+    for mode in ("vector", "keyword"):
+        hits = ablation_assistant.search(q, client=ExplodingClient(), mode=mode)
+        assert [h.chunk.chunk_id for h in hits] == [h.chunk.chunk_id for h in ablation_assistant.search(q, mode=mode)]
+    with pytest.raises(AssertionError):
+        ablation_assistant.search(q, client=ExplodingClient())  # hybrid does rewrite, proving the flag is live

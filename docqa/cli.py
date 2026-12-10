@@ -1,9 +1,11 @@
 """Command line:
   python -m docqa ingest <folder> [--reset]
   python -m docqa ask "What is our refund policy?"
-  python -m docqa search "refund policy"          (retrieval only, no API cost)
+  python -m docqa search "refund policy"          (retrieval only, no API cost unless DOCQA_REWRITE=1)
   python -m docqa eval evals/sample.jsonl [--answers [--judge]] [--ablate]
   python -m docqa docs                            (list indexed documents)
+  python -m docqa mcp                             (MCP server on stdio: search_documents, list_documents)
+Set DOCQA_REWRITE=1 to rewrite short questions into 2-3 LLM search queries fused with RRF.
 """
 from __future__ import annotations
 
@@ -45,6 +47,7 @@ def main(argv=None):
     pe.add_argument("--ablate", action="store_true", help="compare vector-only, keyword-only and hybrid retrieval")
     pe.add_argument("--out", help="write full results JSON here (with --ablate: {\"ablation\": [per-mode summaries]})")
     sub.add_parser("docs")
+    sub.add_parser("mcp", help="serve search over the Model Context Protocol (stdio)")
     args = p.parse_args(argv)
     if getattr(args, "judge", False) and not args.answers:
         p.error("--judge needs --answers")
@@ -58,6 +61,10 @@ def main(argv=None):
         print(f"Indexing {args.path} with {s.embedder} ...")
         stats = a.ingest(Path(args.path))
         print(json.dumps(stats))
+    elif args.cmd == "mcp":
+        from .mcp_server import MCPServer, serve
+
+        serve(MCPServer(a))
     elif args.cmd == "docs":
         for name, pages in sorted(a.index.documents().items()):
             print(f"{name}  ({pages} pages)")
@@ -74,6 +81,8 @@ def main(argv=None):
             print(f"  WARNING: answer cited sources that do not exist: {ans.invalid_citations}")
         if not ans.grounded:
             print("  WARNING: answer is not grounded in the sources")
+        if ans.unsupported_numbers:
+            print(f"  WARNING: numbers not found in the passages their sentence cites: {ans.unsupported_numbers}")
     elif args.cmd == "eval":
         from .evaluate import load_evalset, run_eval
 
