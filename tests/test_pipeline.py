@@ -470,3 +470,108 @@ def test_overlap_tail_mixes_rows_and_prose_by_line():
     assert _overlap_tail(["one two three", "four five"], 3) == "three four five"
     # a whole row is kept even when it fills the budget, and nothing older is cut into
     assert _overlap_tail(["x y z w", "p | q r"], 4) == "p | q r"
+
+
+# --- T9: numeric grounding check ------------------------------------------------------
+
+from docqa.chunking import Chunk  # noqa: E402
+from docqa.grounding import normalize_number, split_sentences, unsupported_numbers  # noqa: E402
+from docqa.retrieve import Hit  # noqa: E402
+
+
+def _hits(*passages: str) -> list[Hit]:
+    return [Hit(Chunk(f"c{i}", f"d{i}", f"doc{i}.pdf", i, p, p), 1.0, i, i) for i, p in enumerate(passages, 1)]
+
+
+def _ask(reply: str, *passages: str):
+    return answer("q?", _hits(*passages), "fake", client=FakeClient(reply))
+
+
+class SequenceClient:
+    """Returns the given replies in order, one per call."""
+
+    def __init__(self, replies: list[str]):
+        it = iter(replies)
+        self.messages = SimpleNamespace(create=lambda **kw: SimpleNamespace(content=[SimpleNamespace(type="text", text=next(it))]))
+
+
+def test_numbers_supported_figure():
+    ans = _ask("Refunds are issued within 30 days of purchase [1].", "Refunds are issued within 30 days of purchase.")
+    assert ans.unsupported_numbers == [] and ans.grounded
+
+
+def test_numbers_absent_from_cited_passage():
+    ans = _ask("Refunds are issued within 45 days [1].", "Refunds are issued within 30 days of purchase.")
+    assert ans.unsupported_numbers == ["45"]
+    assert ans.grounded  # citation checks are unchanged; the number check is separate
+
+
+def test_numbers_match_across_formats():
+    passage = "The late fee is 1200 dollars. The match is 4 percent. The deposit is $750.00."
+    ans = _ask("The late fee is $1,200 [1]. The match is 4% [1]. The deposit is 750 [1].", passage)
+    assert ans.unsupported_numbers == []
+    assert normalize_number("1,200.00") == normalize_number("1200") == "1200"
+    assert normalize_number("0.50") == "0.5" and normalize_number("100") == "100"
+
+
+def test_numbers_refusal_has_none():
+    ans = _ask(NOT_FOUND, "Office hours are 9 to 5.")
+    assert ans.unsupported_numbers == [] and not ans.citations
+
+
+def test_numbers_sentence_citing_several_passages():
+    passages = ("The deposit is $500.", "Monthly rent is $1,800.", "Parking costs $75 a month.")
+    ans = _ask("The deposit is $500 and rent is $1,800 [1][2].", *passages)
+    assert ans.unsupported_numbers == []
+    ans = _ask("The deposit is $500, rent is $1,800 and parking is $75 [1][2].", *passages)
+    assert ans.unsupported_numbers == ["75"]  # only in passage 3, which this sentence does not cite
+
+
+def test_numbers_checked_per_sentence_not_per_answer():
+    passages = ("The deposit is $500.", "Parking costs $75 a month.")
+    ans = _ask("The deposit is $500 [1]. Parking is $75 [1]. See also [2].", *passages)
+    assert ans.unsupported_numbers == ["75"]
+
+
+def test_numbers_citation_placement_and_invalid_citations():
+    passages = ("Net 45 days from receipt.",)
+    assert _ask("Payment is due in 45 days. [1]", *passages).unsupported_numbers == []  # citation after the period
+    assert _ask("Payment is due in 45 days [9].", *passages).unsupported_numbers == ["45"]  # no valid citation
+    assert _ask("Payment is due in 45 days.", *passages).unsupported_numbers == ["45"]  # uncited sentence
+    assert _ask("Terms are in the contract [1].", *passages).unsupported_numbers == []  # "[1]" is not a figure
+
+
+def test_numbers_decimals_do_not_split_sentences():
+    assert split_sentences("Rate is 2.5% [1].\nNext line [2]. [3]") == ["Rate is 2.5% [1].", "Next line [2]. [3]"]
+    assert unsupported_numbers("Rate is 2.5% [1].", {1: "The rate is 2.50 percent."}) == []
+    assert unsupported_numbers("Rate is 2.5% [1].", {1: "The rate is 25 percent."}) == ["2.5"]
+
+
+def test_eval_reports_share_without_unsupported_numbers(assistant):
+    items = [{"question": "refund window?", "doc": "refund"}, {"question": "late fee?", "doc": "refund"},
+             {"question": "dogs?", "answerable": False}]
+    client = SequenceClient(["Every policy applies [1].", "The fee is 987654321 dollars [1].", NOT_FOUND])
+    res = run_eval(assistant, items, with_answers=True, client=client)
+    assert [r["unsupported_numbers"] for r in res["rows"]] == [[], ["987654321"], []]
+    assert res["summary"]["numbers"] == 0.5  # refusals are not counted
+
+
+def test_cli_ask_warns_on_unsupported_numbers(cli_index, capsys, monkeypatch):
+    from docqa.cli import main
+
+    client = FakeClient("The fee is 987654321 dollars [1].")
+    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=lambda: client))
+    capsys.readouterr()
+    main(["ask", "What is the late fee?"])
+    assert "WARNING: numbers not found in the passages their sentence cites: ['987654321']" in capsys.readouterr().out
+    client = FakeClient("See the policy [1].")
+    main(["ask", "What is the late fee?"])
+    assert "numbers not found" not in capsys.readouterr().out
+
+
+def test_numbers_ignore_list_markers_and_abbreviations():
+    passage = "The deposit is $500. Rent is $1,800, due on the 5th."
+    ans = _ask("Key points:\n1. The deposit is $500 [1].\n2) Rent is $1,800 [1].\n- Due on day 5 [1].", passage)
+    assert ans.unsupported_numbers == []
+    assert _ask("Rent is due on day 5, e.g. by the 5th [1].", passage).unsupported_numbers == []
+    assert _ask("Key points:\n1. The deposit is $600 [1].", passage).unsupported_numbers == ["600"]
