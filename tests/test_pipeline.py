@@ -514,3 +514,32 @@ def test_cli_mcp_command(cli_index, monkeypatch, capsys):
     main(["mcp"])
     reply = json.loads(capsys.readouterr().out)
     assert reply["result"]["structuredContent"]["count"] > 0
+
+
+def test_mcp_bad_tool_names_and_versions(mcp):
+    for name in (["x"], {"a": 1}, None, 7):
+        assert _rpc(mcp, "tools/call", {"name": name, "arguments": {}})["error"]["code"] == -32602
+    assert _rpc(mcp, "initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == "2025-06-18"
+    assert _rpc(mcp, "initialize", {"protocolVersion": "2024-11-05"})["result"]["protocolVersion"] == "2024-11-05"
+    assert _call(mcp, "search_documents", {"query": "rent", "k": 2.0})["isError"] is False
+
+
+def test_mcp_serve_survives_hostile_lines(mcp, monkeypatch):
+    lines = [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": ["x"]}}),
+        "[" * 100000,
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+    ]
+    out = io.StringIO()
+    serve(mcp, io.StringIO("\n".join(lines) + "\n"), out)
+    replies = [json.loads(l) for l in out.getvalue().splitlines()]
+    assert [r["error"]["code"] for r in replies[:2]] == [-32602, -32700]
+    assert replies[2] == {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+    def boom(message):
+        raise RuntimeError("handler bug")
+
+    monkeypatch.setattr(mcp, "handle", boom)
+    out = io.StringIO()
+    serve(mcp, io.StringIO(json.dumps({"jsonrpc": "2.0", "id": 5, "method": "ping"}) + "\n"), out)
+    assert json.loads(out.getvalue())["error"] == {"code": -32603, "message": "internal error"}

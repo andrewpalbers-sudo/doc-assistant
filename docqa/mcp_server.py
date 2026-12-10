@@ -16,6 +16,7 @@ import sys
 from typing import Any, Callable, TextIO
 
 PROTOCOL_VERSION = "2025-06-18"
+SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 K_MIN, K_MAX, K_DEFAULT = 1, 20, 6
 
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
@@ -60,6 +61,8 @@ def _validate_search(args: dict[str, Any]) -> tuple[str, int]:
     if not query.strip():
         raise ToolInputError("query must not be empty")
     k = args.get("k", K_DEFAULT)
+    if isinstance(k, float) and k.is_integer():
+        k = int(k)  # JSON Schema counts 5.0 as an integer
     if isinstance(k, bool) or not isinstance(k, int):
         raise ToolInputError("k must be an integer")
     if not K_MIN <= k <= K_MAX:
@@ -111,7 +114,7 @@ class MCPServer:
     def _dispatch(self, method: str, params: dict[str, Any]) -> dict[str, Any] | None:
         if method == "initialize":
             return {
-                "protocolVersion": params.get("protocolVersion") or PROTOCOL_VERSION,
+                "protocolVersion": _negotiate(params.get("protocolVersion")),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "docqa", "version": "0.1"},
             }
@@ -133,8 +136,9 @@ class MCPServer:
         params = message.get("params") or {}
         if not isinstance(params, dict):
             return _error(msg_id, INVALID_PARAMS, "params must be an object")
-        if method == "tools/call" and params.get("name") not in self._tools:
-            return _error(msg_id, INVALID_PARAMS, f"unknown tool: {params.get('name')!r}")
+        name = params.get("name")
+        if method == "tools/call" and not (isinstance(name, str) and name in self._tools):
+            return _error(msg_id, INVALID_PARAMS, f"unknown tool: {name!r}")
         try:
             result = self._dispatch(method, params)
         except Exception as e:  # a tool bug must not kill the server
@@ -145,8 +149,18 @@ class MCPServer:
         return {"jsonrpc": "2.0", "id": msg_id, "result": result}
 
 
+def _negotiate(requested: Any) -> str:
+    """The client's protocol version if we support it, otherwise our latest (the client decides)."""
+    return requested if requested in SUPPORTED_VERSIONS else PROTOCOL_VERSION
+
+
 def _error(msg_id: Any, code: int, message: str) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
+
+
+def _write(stdout: TextIO, reply: dict[str, Any]) -> None:
+    stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+    stdout.flush()
 
 
 def serve(server: MCPServer, stdin: TextIO | None = None, stdout: TextIO | None = None) -> None:
@@ -156,9 +170,15 @@ def serve(server: MCPServer, stdin: TextIO | None = None, stdout: TextIO | None 
         if not line.strip():
             continue
         try:
-            reply = server.handle(json.loads(line))
-        except json.JSONDecodeError as e:
-            reply = _error(None, PARSE_ERROR, f"parse error: {e.msg}")
+            message = json.loads(line)
+        except (ValueError, RecursionError) as e:  # JSONDecodeError is a ValueError
+            _write(stdout, _error(None, PARSE_ERROR, f"parse error: {type(e).__name__}"))
+            continue
+        try:
+            reply = server.handle(message)
+        except Exception as e:  # last resort: one bad message must not end the loop
+            print(f"docqa mcp: internal error: {e!r}", file=sys.stderr)
+            msg_id = message.get("id") if isinstance(message, dict) else None
+            reply = _error(msg_id if isinstance(msg_id, (str, int)) else None, INTERNAL_ERROR, "internal error")
         if reply is not None:
-            stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
-            stdout.flush()
+            _write(stdout, reply)
