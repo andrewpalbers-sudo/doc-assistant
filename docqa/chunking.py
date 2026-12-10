@@ -48,17 +48,35 @@ def _split_table(block: str, max_words: int = 200) -> list[str]:
     return out
 
 
-def _overlap_tail(last: str, text: str, overlap_words: int) -> str:
-    """Context carried into the next chunk. After a table, carry whole rows (newlines kept)
-    so no line mixes cells from different rows; otherwise the last overlap_words words."""
-    if not _is_table(last):
-        return " ".join(text.split()[-overlap_words:])
-    rows: list[str] = []
-    for line in reversed(last.split("\n")):
-        if rows and sum(len(r.split()) for r in rows) + len(line.split()) > overlap_words:
+def _overlap_tail(paras: list[str], overlap_words: int) -> str:
+    """Context carried into the next chunk: about overlap_words words from the end of paras.
+    Lines holding ' | ' (table rows) are kept whole and on their own line, so no line ever
+    mixes cells from different rows or a row with prose; other text keeps its last words."""
+    lines = [ln for p in paras for ln in p.split("\n") if ln.strip()]
+    parts: list[tuple[bool, str]] = []  # (is_row, text), newest first
+    used = 0
+    for line in reversed(lines):
+        if used >= overlap_words:
             break
-        rows.insert(0, line)
-    return "\n".join(rows)
+        n = len(line.split())
+        if " | " in line:
+            if used and used + n > overlap_words:
+                break
+            parts.append((True, line))
+            used += n
+            continue
+        take = line.split()[-(overlap_words - used):]
+        parts.append((False, " ".join(take)))
+        used += len(take)
+        if len(take) < n or used >= overlap_words:
+            break
+    out: list[str] = []
+    for is_row, text in reversed(parts):
+        if out and not is_row and not out[-1][0]:
+            out[-1] = (False, out[-1][1] + " " + text)  # prose runs join like the old tail
+        else:
+            out.append((is_row, text))
+    return "\n".join(text for _, text in out)
 
 
 def _paragraphs(text: str) -> list[str]:
@@ -88,9 +106,10 @@ def chunk_page(page: Page, chunk_words: int = 220, overlap_words: int = 40) -> l
     chunks: list[Chunk] = []
     cur: list[str] = []
     cur_len = 0
+    only_tail = False  # cur holds nothing but the previous chunk's overlap
 
     def flush():
-        nonlocal cur, cur_len
+        nonlocal cur, cur_len, only_tail
         if not cur:
             return
         text = "\n\n".join(cur)
@@ -105,8 +124,9 @@ def chunk_page(page: Page, chunk_words: int = 220, overlap_words: int = 40) -> l
                 embed_text=f"Document: {page.doc_name}\n{text}",
             )
         )
-        tail = _overlap_tail(cur[-1], text, overlap_words) if overlap_words else ""
+        tail = _overlap_tail(cur, overlap_words) if overlap_words else ""
         cur, cur_len = ([tail], len(tail.split())) if tail else ([], 0)
+        only_tail = bool(tail)
 
     for para in _paragraphs(page.text):
         n = len(para.split())
@@ -114,7 +134,8 @@ def chunk_page(page: Page, chunk_words: int = 220, overlap_words: int = 40) -> l
             flush()
         cur.append(para)
         cur_len += n
+        only_tail = False
     # avoid emitting a chunk that is only the overlap tail of the previous one
-    if cur and not (chunks and cur_len <= overlap_words and len(cur) == 1):
+    if cur and not only_tail:
         flush()
     return chunks

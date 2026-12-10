@@ -14,7 +14,7 @@ Ordered. One task per run. Each Done check must pass in a cloud run with no API 
   Done check: tests with a fake client show rewritten queries are fused and that the flag off leaves retrieval byte-identical; eval gate passes.
   Blocked by: T1
 
-- [x] (PR #4) **T4 Tables in Word files.** `docx` tables are read as one row per line, cells separated by ` | `, kept on their page.
+- [ ] **T4 Tables in Word files.** `docx` tables are read as one row per line, cells separated by ` | `, kept on their page.
   Done check: a test builds a .docx with a 3x3 table and asserts each row appears as one line in one chunk; eval gate passes.
   Blocked by: T1
 

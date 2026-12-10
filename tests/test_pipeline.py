@@ -346,3 +346,38 @@ def test_long_docx_table_splits_between_rows(tmp_path):
     # the overlap carried into the next chunk keeps whole rows: no line splices two rows
     table_lines = [line for c in chunks for line in c.text.split("\n") if " | " in line]
     assert all(line in expected for line in table_lines)
+
+
+def test_table_then_paragraph_overlap_never_flattens_rows(tmp_path):
+    # a long table, a short paragraph after it in the same chunk, then body text that forces
+    # a flush: the overlap must carry whole rows, never the table flattened onto one line
+    import docx
+
+    rows = [["Item", "Limit"]] + [[f"item{i} alpha beta", f"limit{i} gamma"] for i in range(25)]
+    expected = {" | ".join(r) for r in rows}
+    d = docx.Document()
+    t = d.add_table(rows=len(rows), cols=2)
+    for r, row in enumerate(rows):
+        for c, val in enumerate(row):
+            t.cell(r, c).text = val
+    d.add_paragraph("Short note after the table.")
+    d.add_paragraph("Body sentence about the claims process. " * 30)
+    d.save(str(tmp_path / "mixed.docx"))
+    chunks = _docx_chunks(tmp_path / "mixed.docx")
+    assert len(chunks) > 1
+    assert any(r in chunks[1].text.split("\n") for r in expected)  # the overlap kept rows
+    for c in chunks:
+        for line in c.text.split("\n"):
+            if " | " in line:
+                assert line in expected, line
+
+
+def test_overlap_tail_mixes_rows_and_prose_by_line():
+    from docqa.chunking import _overlap_tail
+
+    tail = _overlap_tail(["intro words", "a | b\nc | d", "short note here"], 40)
+    assert tail.split("\n") == ["intro words", "a | b", "c | d", "short note here"]
+    # prose only: the last overlap words, flattened as before
+    assert _overlap_tail(["one two three", "four five"], 3) == "three four five"
+    # a whole row is kept even when it fills the budget, and nothing older is cut into
+    assert _overlap_tail(["x y z w", "p | q r"], 4) == "p | q r"
