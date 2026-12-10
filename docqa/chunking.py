@@ -28,6 +28,39 @@ class Chunk:
         return asdict(self)
 
 
+def _is_table(block: str) -> bool:
+    """A table block from the loaders: two or more lines, every one a ' | ' row."""
+    lines = block.split("\n")
+    return len(lines) > 1 and all(" | " in line for line in lines)
+
+
+def _split_table(block: str, max_words: int = 200) -> list[str]:
+    """Split a long table between rows, never inside one, so each row stays one line."""
+    out: list[str] = []
+    buf: list[str] = []
+    for line in block.split("\n"):
+        if buf and sum(len(x.split()) for x in buf) + len(line.split()) > max_words:
+            out.append("\n".join(buf))
+            buf = []
+        buf.append(line)
+    if buf:
+        out.append("\n".join(buf))
+    return out
+
+
+def _overlap_tail(last: str, text: str, overlap_words: int) -> str:
+    """Context carried into the next chunk. After a table, carry whole rows (newlines kept)
+    so no line mixes cells from different rows; otherwise the last overlap_words words."""
+    if not _is_table(last):
+        return " ".join(text.split()[-overlap_words:])
+    rows: list[str] = []
+    for line in reversed(last.split("\n")):
+        if rows and sum(len(r.split()) for r in rows) + len(line.split()) > overlap_words:
+            break
+        rows.insert(0, line)
+    return "\n".join(rows)
+
+
 def _paragraphs(text: str) -> list[str]:
     paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
     out = []
@@ -35,6 +68,9 @@ def _paragraphs(text: str) -> list[str]:
         words = p.split()
         if len(words) <= 400:
             out.append(p)
+            continue
+        if _is_table(p):
+            out.extend(_split_table(p))
             continue
         sentences = re.split(r"(?<=[.!?])\s+", p)
         buf: list[str] = []
@@ -69,7 +105,7 @@ def chunk_page(page: Page, chunk_words: int = 220, overlap_words: int = 40) -> l
                 embed_text=f"Document: {page.doc_name}\n{text}",
             )
         )
-        tail = " ".join(text.split()[-overlap_words:]) if overlap_words else ""
+        tail = _overlap_tail(cur[-1], text, overlap_words) if overlap_words else ""
         cur, cur_len = ([tail], len(tail.split())) if tail else ([], 0)
 
     for para in _paragraphs(page.text):

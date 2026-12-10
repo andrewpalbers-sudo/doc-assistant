@@ -271,3 +271,78 @@ def test_cli_eval_with_judge(cli_index, capsys, monkeypatch):
     assert out.count("[SUPPORTED]") == 2
     summary = json.loads(out[out.index("{"):])
     assert summary["supported"] == 1.0 and summary["verdicts"]["SUPPORTED"] == 2
+
+
+# --- T4: tables in Word files ---------------------------------------------------------
+
+
+def _docx_with_table(path: Path, rows: list[list[str]], before: str = "Intro paragraph.", after: str = "Closing paragraph.") -> Path:
+    import docx
+
+    d = docx.Document()
+    d.add_paragraph(before)
+    t = d.add_table(rows=len(rows), cols=len(rows[0]))
+    for r, row in enumerate(rows):
+        for c, val in enumerate(row):
+            t.cell(r, c).text = val
+    d.add_paragraph(after)
+    d.save(str(path))
+    return path
+
+
+def _docx_chunks(path: Path):
+    from docqa.loaders import load_file
+
+    return [c for page in load_file(path) for c in chunk_page(page)]
+
+
+def test_docx_table_rows_are_lines_in_one_chunk(tmp_path):
+    rows = [["Plan", "Deductible", "Copay"], ["Bronze", "$6,000", "$40"], ["Gold", "$1,500", "$20"]]
+    chunks = _docx_chunks(_docx_with_table(tmp_path / "plans.docx", rows))
+    lines = [" | ".join(r) for r in rows]
+    holders = [c for c in chunks if lines[0] in c.text.split("\n")]
+    assert len(holders) == 1
+    chunk_lines = holders[0].text.split("\n")
+    for line in lines:
+        assert line in chunk_lines
+
+
+def test_docx_table_keeps_document_order(tmp_path):
+    from docqa.loaders import load_file
+
+    filler = "Filler sentence about leave policy. " * 80  # ~2,900 chars: fills the first page
+    path = _docx_with_table(tmp_path / "order.docx", [["a", "b"], ["c", "d"]], "Before table. " + filler, "After table. " + filler)
+    pages = load_file(path)
+    text = "\n".join(p.text for p in pages)
+    assert text.index("Before table.") < text.index("a | b") < text.index("c | d") < text.index("After table.")
+    table_page = next(p for p in pages if "a | b" in p.text)
+    assert "Before table." in table_page.text and "c | d" in table_page.text
+    assert len(pages) > 1 and "After table." not in table_page.text
+
+
+def test_docx_table_merged_and_multiline_cells(tmp_path):
+    import docx
+    from docqa.loaders import load_file
+
+    d = docx.Document()
+    t = d.add_table(rows=2, cols=3)
+    t.cell(0, 0).merge(t.cell(0, 1)).text = "Merged header"
+    t.cell(0, 2).text = "Notes"
+    t.cell(1, 0).text, t.cell(1, 1).text = "x", "y"
+    t.cell(1, 2).text = "line one\nline two"
+    d.save(str(tmp_path / "merged.docx"))
+    lines = load_file(tmp_path / "merged.docx")[0].text.split("\n")
+    assert "Merged header | Notes" in lines
+    assert "x | y | line one line two" in lines
+
+
+def test_long_docx_table_splits_between_rows(tmp_path):
+    rows = [["Header A", "Header B"]] + [[f"row{i} " + "word " * 10, f"value{i}"] for i in range(60)]
+    chunks = _docx_chunks(_docx_with_table(tmp_path / "long.docx", rows))
+    expected = {" | ".join(" ".join(c.split()) for c in r) for r in rows}
+    found = {line for c in chunks for line in c.text.split("\n") if line in expected}
+    assert found == expected
+    assert len(chunks) > 1
+    # the overlap carried into the next chunk keeps whole rows: no line splices two rows
+    table_lines = [line for c in chunks for line in c.text.split("\n") if " | " in line]
+    assert all(line in expected for line in table_lines)
