@@ -271,3 +271,113 @@ def test_cli_eval_with_judge(cli_index, capsys, monkeypatch):
     assert out.count("[SUPPORTED]") == 2
     summary = json.loads(out[out.index("{"):])
     assert summary["supported"] == 1.0 and summary["verdicts"]["SUPPORTED"] == 2
+
+
+# --- T4: tables in Word files ---------------------------------------------------------
+
+
+def _docx_with_table(path: Path, rows: list[list[str]], before: str = "Intro paragraph.", after: str = "Closing paragraph.") -> Path:
+    import docx
+
+    d = docx.Document()
+    d.add_paragraph(before)
+    t = d.add_table(rows=len(rows), cols=len(rows[0]))
+    for r, row in enumerate(rows):
+        for c, val in enumerate(row):
+            t.cell(r, c).text = val
+    d.add_paragraph(after)
+    d.save(str(path))
+    return path
+
+
+def _docx_chunks(path: Path):
+    from docqa.loaders import load_file
+
+    return [c for page in load_file(path) for c in chunk_page(page)]
+
+
+def test_docx_table_rows_are_lines_in_one_chunk(tmp_path):
+    rows = [["Plan", "Deductible", "Copay"], ["Bronze", "$6,000", "$40"], ["Gold", "$1,500", "$20"]]
+    chunks = _docx_chunks(_docx_with_table(tmp_path / "plans.docx", rows))
+    lines = [" | ".join(r) for r in rows]
+    holders = [c for c in chunks if lines[0] in c.text.split("\n")]
+    assert len(holders) == 1
+    chunk_lines = holders[0].text.split("\n")
+    for line in lines:
+        assert line in chunk_lines
+
+
+def test_docx_table_keeps_document_order(tmp_path):
+    from docqa.loaders import load_file
+
+    filler = "Filler sentence about leave policy. " * 80  # ~2,900 chars: fills the first page
+    path = _docx_with_table(tmp_path / "order.docx", [["a", "b"], ["c", "d"]], "Before table. " + filler, "After table. " + filler)
+    pages = load_file(path)
+    text = "\n".join(p.text for p in pages)
+    assert text.index("Before table.") < text.index("a | b") < text.index("c | d") < text.index("After table.")
+    table_page = next(p for p in pages if "a | b" in p.text)
+    assert "Before table." in table_page.text and "c | d" in table_page.text
+    assert len(pages) > 1 and "After table." not in table_page.text
+
+
+def test_docx_table_merged_and_multiline_cells(tmp_path):
+    import docx
+    from docqa.loaders import load_file
+
+    d = docx.Document()
+    t = d.add_table(rows=2, cols=3)
+    t.cell(0, 0).merge(t.cell(0, 1)).text = "Merged header"
+    t.cell(0, 2).text = "Notes"
+    t.cell(1, 0).text, t.cell(1, 1).text = "x", "y"
+    t.cell(1, 2).text = "line one\nline two"
+    d.save(str(tmp_path / "merged.docx"))
+    lines = load_file(tmp_path / "merged.docx")[0].text.split("\n")
+    assert "Merged header | Notes" in lines
+    assert "x | y | line one line two" in lines
+
+
+def test_long_docx_table_splits_between_rows(tmp_path):
+    rows = [["Header A", "Header B"]] + [[f"row{i} " + "word " * 10, f"value{i}"] for i in range(60)]
+    chunks = _docx_chunks(_docx_with_table(tmp_path / "long.docx", rows))
+    expected = {" | ".join(" ".join(c.split()) for c in r) for r in rows}
+    found = {line for c in chunks for line in c.text.split("\n") if line in expected}
+    assert found == expected
+    assert len(chunks) > 1
+    # the overlap carried into the next chunk keeps whole rows: no line splices two rows
+    table_lines = [line for c in chunks for line in c.text.split("\n") if " | " in line]
+    assert all(line in expected for line in table_lines)
+
+
+def test_table_then_paragraph_overlap_never_flattens_rows(tmp_path):
+    # a long table, a short paragraph after it in the same chunk, then body text that forces
+    # a flush: the overlap must carry whole rows, never the table flattened onto one line
+    import docx
+
+    rows = [["Item", "Limit"]] + [[f"item{i} alpha beta", f"limit{i} gamma"] for i in range(25)]
+    expected = {" | ".join(r) for r in rows}
+    d = docx.Document()
+    t = d.add_table(rows=len(rows), cols=2)
+    for r, row in enumerate(rows):
+        for c, val in enumerate(row):
+            t.cell(r, c).text = val
+    d.add_paragraph("Short note after the table.")
+    d.add_paragraph("Body sentence about the claims process. " * 30)
+    d.save(str(tmp_path / "mixed.docx"))
+    chunks = _docx_chunks(tmp_path / "mixed.docx")
+    assert len(chunks) > 1
+    assert any(r in chunks[1].text.split("\n") for r in expected)  # the overlap kept rows
+    for c in chunks:
+        for line in c.text.split("\n"):
+            if " | " in line:
+                assert line in expected, line
+
+
+def test_overlap_tail_mixes_rows_and_prose_by_line():
+    from docqa.chunking import _overlap_tail
+
+    tail = _overlap_tail(["intro words", "a | b\nc | d", "short note here"], 40)
+    assert tail.split("\n") == ["intro words", "a | b", "c | d", "short note here"]
+    # prose only: the last overlap words, flattened as before
+    assert _overlap_tail(["one two three", "four five"], 3) == "three four five"
+    # a whole row is kept even when it fills the budget, and nothing older is cut into
+    assert _overlap_tail(["x y z w", "p | q r"], 4) == "p | q r"
