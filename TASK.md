@@ -10,7 +10,7 @@ Ordered. One task per run. Each Done check must pass in a cloud run with no API 
   Done check: new tests with a fake client cover all three verdicts and a malformed judge reply; existing CLI behavior without `--judge` is unchanged.
   Blocked by: T1
 
-- [x] (PR #3) **T3 Query rewriting.** For vague or very short questions, rewrite into 2–3 search queries with the LLM, retrieve for each, and fuse with RRF. Off by default (`DOCQA_REWRITE=1`).
+- [ ] **T3 Query rewriting.** For vague or very short questions, rewrite into 2–3 search queries with the LLM, retrieve for each, and fuse with RRF. Off by default (`DOCQA_REWRITE=1`).
   Done check: tests with a fake client show rewritten queries are fused and that the flag off leaves retrieval byte-identical; eval gate passes.
   Blocked by: T1
 
