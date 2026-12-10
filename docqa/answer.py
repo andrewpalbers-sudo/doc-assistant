@@ -2,7 +2,8 @@
 
 The model sees numbered sources [1]..[n] and must cite them inline. We then check:
 - every cited number exists (no invented sources),
-- the answer cites at least one source, unless it says the documents don't cover it.
+- the answer cites at least one source, unless it says the documents don't cover it,
+- every number in a sentence appears in a passage that sentence cites (see grounding.py).
 Each citation maps back to a file name, page number and the exact passage.
 """
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .grounding import unsupported_numbers
 from .retrieve import Hit
 
 NOT_FOUND = "The documents don't cover this."
@@ -38,6 +40,7 @@ class Answer:
     citations: list[Citation] = field(default_factory=list)
     invalid_citations: list[int] = field(default_factory=list)
     hits: list[Hit] = field(default_factory=list)
+    unsupported_numbers: list[str] = field(default_factory=list)
 
     @property
     def grounded(self) -> bool:
@@ -73,4 +76,5 @@ def answer(question: str, hits: list[Hit], model: str, client=None, max_tokens: 
     )
     text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
     cites, invalid = parse_citations(text, hits)
-    return Answer(question, text, cites, invalid, hits)
+    numbers = [] if text == NOT_FOUND else unsupported_numbers(text, {c.n: c.passage for c in cites})
+    return Answer(question, text, cites, invalid, hits, numbers)
