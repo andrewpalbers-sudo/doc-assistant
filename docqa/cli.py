@@ -1,9 +1,10 @@
 """Command line:
   python -m docqa ingest <folder> [--reset]
   python -m docqa ask "What is our refund policy?"
-  python -m docqa search "refund policy"          (retrieval only, no API cost)
+  python -m docqa search "refund policy"          (retrieval only, no API cost unless DOCQA_REWRITE=1)
   python -m docqa eval evals/sample.jsonl [--answers [--judge]]
   python -m docqa docs                            (list indexed documents)
+Set DOCQA_REWRITE=1 to rewrite short questions into 2-3 LLM search queries fused with RRF.
 """
 from __future__ import annotations
 
