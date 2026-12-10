@@ -10,6 +10,9 @@ Eval file: JSON lines, one per question:
 Retrieval metrics (free, no LLM):
   hit@k  share of answerable questions whose right passage is in the top k
   MRR    mean of 1/rank of the first right passage (rewards ranking it first)
+Ablation (with --ablate, free): hit@k and MRR for vector-only, keyword-only (BM25) and hybrid
+  (RRF of both) on the same index, as a Markdown table. Reranker and query rewriting stay off in
+  every row so the rows differ only in the retrievers used.
 Answer metrics (with --answers, uses the LLM):
   grounded    answer cites only real sources, or correctly refuses
   keyword     answer contains every expected keyword
@@ -98,3 +101,35 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
     if with_answers and judge:
         summary.update(_judge_summary(rows))
     return {"summary": summary, "rows": rows}
+
+
+def _rank(hits, item) -> int | None:
+    return next((i for i, h in enumerate(hits, 1) if _is_match(h, item)), None)
+
+
+def run_ablation(assistant, items: list[dict]) -> list[dict]:
+    """Retrieval metrics per retriever configuration over the answerable items."""
+    from .retrieve import MODES, retrieve_mode
+
+    answerable = [it for it in items if it.get("answerable", True)]
+    rows = []
+    for mode in MODES:
+        ranks = [_rank(retrieve_mode(assistant.index, it["question"], mode, assistant.s.top_k, assistant.s.candidates), it)
+                 for it in answerable]
+        n = len(ranks)
+        rows.append({
+            "config": mode,
+            "hit@k": round(sum(r is not None for r in ranks) / n, 3) if n else None,
+            "mrr": round(sum(1.0 / r for r in ranks if r) / n, 3) if n else None,
+            "ranks": ranks,
+        })
+    return rows
+
+
+def ablation_table(rows: list[dict], k: int) -> str:
+    def fmt(v):
+        return "n/a" if v is None else f"{v:.3f}"
+
+    lines = [f"| retrieval | hit@{k} | MRR |", "|---|---|---|"]
+    lines += [f"| {r['config']} | {fmt(r['hit@k'])} | {fmt(r['mrr'])} |" for r in rows]
+    return "\n".join(lines)

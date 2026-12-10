@@ -2,7 +2,7 @@
   python -m docqa ingest <folder> [--reset]
   python -m docqa ask "What is our refund policy?"
   python -m docqa search "refund policy"          (retrieval only, no API cost unless DOCQA_REWRITE=1)
-  python -m docqa eval evals/sample.jsonl [--answers [--judge]]
+  python -m docqa eval evals/sample.jsonl [--answers [--judge] | --ablate]
   python -m docqa docs                            (list indexed documents)
 Set DOCQA_REWRITE=1 to rewrite short questions into 2-3 LLM search queries fused with RRF.
 """
@@ -34,11 +34,14 @@ def main(argv=None):
     ps = sub.add_parser("search"); ps.add_argument("query"); ps.add_argument("-k", type=int, default=6)
     pe = sub.add_parser("eval"); pe.add_argument("file"); pe.add_argument("--answers", action="store_true")
     pe.add_argument("--judge", action="store_true", help="with --answers: grade each answer against its cited passages")
+    pe.add_argument("--ablate", action="store_true", help="retrieval only: hit@k and MRR for vector, keyword and hybrid")
     pe.add_argument("--out", help="write full results JSON here")
     sub.add_parser("docs")
     args = p.parse_args(argv)
     if getattr(args, "judge", False) and not args.answers:
         p.error("--judge needs --answers")
+    if getattr(args, "ablate", False) and args.answers:
+        p.error("--ablate measures retrieval only; drop --answers")
 
     s = get_settings()
     a = Assistant(s, reset=getattr(args, "reset", False))
@@ -65,6 +68,13 @@ def main(argv=None):
             print("  WARNING: answer is not grounded in the sources")
         if ans.unsupported_numbers:
             print(f"  WARNING: numbers not found in the passages their sentence cites: {ans.unsupported_numbers}")
+    elif args.cmd == "eval" and args.ablate:
+        from .evaluate import ablation_table, load_evalset, run_ablation
+
+        rows = run_ablation(a, load_evalset(Path(args.file)))
+        print(ablation_table(rows, s.top_k))
+        if args.out:
+            Path(args.out).write_text(json.dumps(rows, indent=2), encoding="utf-8")
     elif args.cmd == "eval":
         from .evaluate import load_evalset, run_eval
 

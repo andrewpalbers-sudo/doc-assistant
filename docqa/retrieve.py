@@ -59,6 +59,22 @@ def retrieve(index: Index, query: str, top_k: int = 6, candidates: int = 30, rer
     return hits[:top_k]
 
 
+MODES = ("vector", "keyword", "hybrid")
+
+
+def retrieve_mode(index: Index, query: str, mode: str, top_k: int = 6, candidates: int = 30) -> list[Hit]:
+    """One retriever alone, for ablation: "vector", "keyword", or "hybrid" (RRF of both, no reranker)."""
+    if mode == "hybrid":
+        return retrieve(index, query, top_k, candidates)
+    if mode == "vector":
+        ranked = index.vector_search(query, candidates)
+        return [Hit(index.chunks[cid], s, i, None) for i, (cid, s) in enumerate(ranked[:top_k], 1)]
+    if mode == "keyword":
+        ranked = index.keyword_search(query, candidates)
+        return [Hit(index.chunks[cid], s, None, i) for i, (cid, s) in enumerate(ranked[:top_k], 1)]
+    raise ValueError(f"Unknown retrieval mode: {mode}")
+
+
 def _best_ranks(rankings: list[list[str]]) -> dict[str, int]:
     best: dict[str, int] = {}
     for ranking in rankings:

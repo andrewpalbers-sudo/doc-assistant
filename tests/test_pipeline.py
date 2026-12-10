@@ -575,3 +575,92 @@ def test_numbers_ignore_list_markers_and_abbreviations():
     assert ans.unsupported_numbers == []
     assert _ask("Rent is due on day 5, e.g. by the 5th [1].", passage).unsupported_numbers == []
     assert _ask("Key points:\n1. The deposit is $600 [1].", passage).unsupported_numbers == ["600"]
+
+
+# --- T8: retrieval ablation table ------------------------------------------------------
+
+from docqa.evaluate import ablation_table, run_ablation  # noqa: E402
+from docqa.retrieve import retrieve_mode  # noqa: E402
+
+ABLATION_DOCS = {
+    "motto.txt": "Our team motto is simple: we do what we say we will do, and we say what we do.",
+    "forms.txt": "Tenants submit the annual inspection checklist on form 7Q2X to the front desk before March.",
+    "intro.txt": "What is the form? The form is what it is. Form, form, form: what is a form and what is it for?",
+    "faq.txt": "What form is it? It is the form. What is on the form is what the form is for.",
+    "garden.txt": "The community garden opens in April and plots are assigned by lottery each spring.",
+}
+ABLATION_ITEMS = [
+    {"question": "What is form 7Q2X?", "doc": "forms"},  # exact code: BM25 finds it, the vector side drowns in "what is form"
+    {"question": "what we do", "doc": "motto"},  # only stopwords: BM25 has no terms, the vector side matches the phrase
+    {"question": "Is it the 7Q2X form?", "doc": "forms"},  # the code again, in other words
+    {"question": "When do garden plots open?", "doc": "garden"},  # both find it
+    {"question": "Who repaints the moon?", "answerable": False},  # not scored
+]
+
+
+@pytest.fixture(scope="module")
+def ablation_assistant(tmp_path_factory):
+    corpus = tmp_path_factory.mktemp("ablation_corpus")
+    for name, text in ABLATION_DOCS.items():
+        (corpus / name).write_text(text, encoding="utf-8")
+    a = Assistant(Settings(index_dir=tmp_path_factory.mktemp("ablation_idx"), embedder="hash", rerank=False, top_k=2))
+    assert a.ingest(corpus, log=lambda *_: None)["files"] == len(ABLATION_DOCS)
+    return a
+
+
+def test_ablation_rows_differ_by_retriever(ablation_assistant):
+    rows = {r["config"]: r for r in run_ablation(ablation_assistant, ABLATION_ITEMS)}
+    assert list(rows) == ["vector", "keyword", "hybrid"]
+    assert rows["vector"]["ranks"][:3] == [None, 1, None]  # vector misses the code, finds the stopword phrase
+    assert rows["keyword"]["ranks"][:3] == [1, None, 1]  # BM25 finds the code, misses the stopword phrase
+    assert None not in rows["hybrid"]["ranks"]  # fusion finds both
+    assert all(len(r["ranks"]) == 4 for r in rows.values())  # unanswerable item left out
+    assert [(r["hit@k"], r["mrr"]) for r in rows.values()] == [(0.5, 0.5), (0.75, 0.75), (1.0, 0.875)]
+
+
+def test_ablation_table_markdown(ablation_assistant):
+    table = ablation_table(run_ablation(ablation_assistant, ABLATION_ITEMS), 2)
+    lines = table.splitlines()
+    assert lines[0] == "| retrieval | hit@2 | MRR |" and lines[1] == "|---|---|---|"
+    assert [l.split("|")[1].strip() for l in lines[2:]] == ["vector", "keyword", "hybrid"]
+    assert lines[2:] == ["| vector | 0.500 | 0.500 |", "| keyword | 0.750 | 0.750 |", "| hybrid | 1.000 | 0.875 |"]
+    assert ablation_table([{"config": "vector", "hit@k": None, "mrr": None}], 6).splitlines()[2] == "| vector | n/a | n/a |"
+
+
+def test_ablation_hybrid_row_matches_default_eval(assistant):
+    items = load_evalset(ROOT / "evals/sample.jsonl")
+    hybrid = run_ablation(assistant, items)[2]
+    summary = run_eval(assistant, items)["summary"]
+    assert (hybrid["hit@k"], hybrid["mrr"]) == (summary["hit@k"], summary["mrr"])
+
+
+def test_retrieve_mode_single_retrievers(ablation_assistant):
+    idx = ablation_assistant.index
+    vec = retrieve_mode(idx, "garden plots", "vector", 3)
+    kw = retrieve_mode(idx, "garden plots", "keyword", 3)
+    assert [h.vector_rank for h in vec] == list(range(1, len(vec) + 1)) and all(h.keyword_rank is None for h in vec)
+    assert [h.keyword_rank for h in kw] == [1] and kw[0].vector_rank is None  # BM25 drops zero-score chunks
+    hyb = retrieve_mode(idx, "garden plots", "hybrid", 3)
+    assert [h.chunk.chunk_id for h in hyb] == [h.chunk.chunk_id for h in retrieve(idx, "garden plots", 3)]
+    with pytest.raises(ValueError):
+        retrieve_mode(idx, "garden plots", "rerank")
+
+
+def test_cli_eval_ablate(cli_index, capsys, tmp_path):
+    import json
+
+    from docqa.cli import main
+
+    capsys.readouterr()
+    main(["eval", str(ROOT / "evals/sample.jsonl")])
+    plain = capsys.readouterr().out
+    out_file = tmp_path / "ablate.json"
+    main(["eval", str(ROOT / "evals/sample.jsonl"), "--ablate", "--out", str(out_file)])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("| retrieval | hit@") and len(lines) == 5
+    summary = json.loads(plain[plain.index("{"):])
+    assert lines[4] == f"| hybrid | {summary['hit@k']:.3f} | {summary['mrr']:.3f} |"
+    assert [r["config"] for r in json.loads(out_file.read_text(encoding="utf-8"))] == ["vector", "keyword", "hybrid"]
+    with pytest.raises(SystemExit) as e:
+        main(["eval", str(ROOT / "evals/sample.jsonl"), "--ablate", "--answers"])
+    assert e.value.code == 2
