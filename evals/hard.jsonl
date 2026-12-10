@@ -11,7 +11,7 @@
 {"question": "How long does a parcel take to arrive with the cheapest delivery option?", "doc": "shipping_faq", "page": 1, "keywords": ["3 to 7 business days"]}
 {"question": "How long after a baby arrives can a new parent use their paid leave?", "doc": "Employee_Handbook", "page": 6, "keywords": ["first year"]}
 {"question": "Which cities are we thinking of expanding into?", "doc": "Q3_2026_Board_Memo", "page": 3, "keywords": ["Boise", "Spokane"]}
-{"question": "What portion of last quarter's sales came from the website?", "doc": "Q3_2026_Board_Memo", "page": 3, "keywords": ["37%"]}
+{"question": "What portion of Q3 2026 sales came from the website?", "doc": "Q3_2026_Board_Memo", "page": 3, "keywords": ["37%"]}
 {"question": "What is the most vacation time I can save up?", "doc": "Employee_Handbook", "page": 4, "keywords": ["30 days"]}
 {"question": "Do I need a second login step to get into the HR system?", "doc": "infosec_policy", "page": 1, "keywords": ["Multi-factor authentication"]}
 {"question": "How many weeks of paid leave do employees get to care for a sick parent?", "answerable": false}
