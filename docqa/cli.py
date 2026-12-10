@@ -4,6 +4,7 @@
   python -m docqa search "refund policy"          (retrieval only, no API cost)
   python -m docqa eval evals/sample.jsonl [--answers [--judge]]
   python -m docqa docs                            (list indexed documents)
+  python -m docqa mcp                             (MCP server on stdio: search_documents, list_documents)
 """
 from __future__ import annotations
 
@@ -35,6 +36,7 @@ def main(argv=None):
     pe.add_argument("--judge", action="store_true", help="with --answers: grade each answer against its cited passages")
     pe.add_argument("--out", help="write full results JSON here")
     sub.add_parser("docs")
+    sub.add_parser("mcp", help="serve search over the Model Context Protocol (stdio)")
     args = p.parse_args(argv)
     if getattr(args, "judge", False) and not args.answers:
         p.error("--judge needs --answers")
@@ -46,6 +48,10 @@ def main(argv=None):
         print(f"Indexing {args.path} with {s.embedder} ...")
         stats = a.ingest(Path(args.path))
         print(json.dumps(stats))
+    elif args.cmd == "mcp":
+        from .mcp_server import MCPServer, serve
+
+        serve(MCPServer(a))
     elif args.cmd == "docs":
         for name, pages in sorted(a.index.documents().items()):
             print(f"{name}  ({pages} pages)")
