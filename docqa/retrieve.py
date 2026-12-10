@@ -8,6 +8,9 @@ It only uses ranks, so we never have to compare cosine scores with BM25 scores.
 
 Reranking: a cross-encoder reads the question and each passage *together* and scores
 relevance directly. Slower than embeddings, so it only re-orders the top candidates.
+
+Modes (for ablation, `eval --ablate`): "hybrid" (default), "vector" or "keyword" alone. A single
+retriever's ranking is kept as is; its score is the same 1/(k + rank) RRF would give it.
 """
 from __future__ import annotations
 
@@ -15,6 +18,8 @@ from dataclasses import dataclass
 
 from .chunking import Chunk
 from .store import Index
+
+MODES = ("vector", "keyword", "hybrid")
 
 
 @dataclass
@@ -46,7 +51,27 @@ class Reranker:
         return sorted(hits, key=lambda h: (-h.score, h.chunk.chunk_id))
 
 
-def retrieve(index: Index, query: str, top_k: int = 6, candidates: int = 30, reranker: Reranker | None = None) -> list[Hit]:
+def _single(index: Index, query: str, mode: str, candidates: int) -> list[Hit]:
+    """Hits from one retriever only, in its own order."""
+    search = index.vector_search if mode == "vector" else index.keyword_search
+    ids = [cid for cid, _ in search(query, candidates)]
+    scores = rrf([ids])
+    hits = []
+    for rank, cid in enumerate(ids, start=1):
+        vrank, krank = (rank, None) if mode == "vector" else (None, rank)
+        hits.append(Hit(index.chunks[cid], scores[cid], vrank, krank))
+    return hits
+
+
+def retrieve(index: Index, query: str, top_k: int = 6, candidates: int = 30, reranker: Reranker | None = None,
+             mode: str = "hybrid") -> list[Hit]:
+    if mode not in MODES:
+        raise ValueError(f"unknown retrieval mode {mode!r}; expected one of {MODES}")
+    if mode != "hybrid":
+        hits = _single(index, query, mode, candidates)
+        if reranker and hits:
+            hits = reranker.rerank(query, hits[: max(top_k * 3, 15)])
+        return hits[:top_k]
     vec = [cid for cid, _ in index.vector_search(query, candidates)]
     kw = [cid for cid, _ in index.keyword_search(query, candidates)]
     fused = rrf([vec, kw])

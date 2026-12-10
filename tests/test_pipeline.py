@@ -736,3 +736,88 @@ def test_numbers_ignore_list_markers_and_abbreviations():
     assert ans.unsupported_numbers == []
     assert _ask("Rent is due on day 5, e.g. by the 5th [1].", passage).unsupported_numbers == []
     assert _ask("Key points:\n1. The deposit is $600 [1].", passage).unsupported_numbers == ["600"]
+# --- T8: retrieval ablation table -----------------------------------------------------
+
+from docqa.evaluate import ablation_table, run_ablation  # noqa: E402
+
+ABLATION_ITEMS = [
+    {"question": "What does form QX-7741 require before filing?", "doc": "form_codes"},  # exact code: BM25 only
+    {"question": "Which permit covers what? ZR-118", "doc": "permit_codes"},
+    {"question": "who are we and what do we do", "doc": "about_us"},  # all stopwords: vector side only
+]
+
+
+@pytest.fixture(scope="module")
+def ablation_assistant(tmp_path_factory):
+    corpus = tmp_path_factory.mktemp("ablation_corpus")
+    (corpus / "form_codes.txt").write_text("Form QX-7741 needs a notarized signature before filing.", encoding="utf-8")
+    (corpus / "permit_codes.txt").write_text("Permit ZR-118 covers signs taller than two meters.", encoding="utf-8")
+    (corpus / "about_us.txt").write_text("Who we are and what we do: we are here for you.", encoding="utf-8")
+    for i in range(8):
+        (corpus / f"filing_guide_{i}.txt").write_text(
+            f"Guide {i}: what does the filing form require? What does each form require before filing? "
+            "The form requires review. Which permit covers what?", encoding="utf-8")
+        (corpus / f"staff_{i}.txt").write_text(f"Staff note {i}: lunch is served at noon in room {i}.", encoding="utf-8")
+    a = Assistant(Settings(index_dir=tmp_path_factory.mktemp("ablation_idx"), embedder="hash", rerank=False))
+    assert a.ingest(corpus, log=lambda *_: None)["failed"] == 0
+    return a
+
+
+def test_ablation_each_retriever_finds_what_the_other_misses(ablation_assistant):
+    ranks = {m: [r["rank"] for r in run_eval(ablation_assistant, ABLATION_ITEMS, mode=m)["rows"]]
+             for m in ("vector", "keyword", "hybrid")}
+    assert ranks["keyword"][0] == 1 and ranks["vector"][0] is None  # only BM25 finds the exact form code
+    assert ranks["vector"][2] == 1 and ranks["keyword"][2] is None  # only the vector side finds it
+    assert all(r is not None for r in ranks["hybrid"])  # fusion finds every one
+
+
+def test_ablation_table_rows_differ(ablation_assistant):
+    rows = run_ablation(ablation_assistant, ABLATION_ITEMS)
+    assert [r["mode"] for r in rows] == ["vector", "keyword", "hybrid"]
+    assert len({(r["hit@k"], r["mrr"]) for r in rows}) == 3
+    assert ablation_table(rows, 6) == (
+        "| retrieval | hit@6 | MRR |\n"
+        "|---|---|---|\n"
+        "| vector only | 0.667 | 0.444 |\n"
+        "| keyword only (BM25) | 0.667 | 0.667 |\n"
+        "| hybrid (RRF) | 1.000 | 0.733 |"
+    )
+    assert ablation_table([{"mode": "hybrid", "hit@k": None, "mrr": None}], 4).endswith("| hybrid (RRF) | n/a | n/a |")
+
+
+def test_ablation_default_retrieval_unchanged(assistant):
+    items = load_evalset(ROOT / "evals/sample.jsonl")
+    assert run_eval(assistant, items) == run_eval(assistant, items, mode="hybrid")
+    q = "How many days do customers have to return items for a refund?"
+    assert [(h.chunk.chunk_id, h.score) for h in assistant.search(q)] == [
+        (h.chunk.chunk_id, h.score) for h in assistant.search(q, mode="hybrid")]
+    with pytest.raises(ValueError):
+        assistant.search(q, mode="bm25")
+
+
+def test_cli_eval_ablate(cli_index, capsys):
+    import json
+
+    from docqa.cli import main
+
+    out_file = cli_index / "ablation.json"
+    capsys.readouterr()
+    main(["eval", str(ROOT / "evals/sample.jsonl"), "--ablate", "--out", str(out_file)])
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert lines[0] == "| retrieval | hit@6 | MRR |" and len(lines) == 5
+    assert [l.split("|")[1].strip() for l in lines[2:]] == ["vector only", "keyword only (BM25)", "hybrid (RRF)"]
+    saved = json.loads(out_file.read_text(encoding="utf-8"))["ablation"]
+    assert saved[2]["hit@k"] == 0.938 and saved[2]["mrr"] == 0.815  # hybrid row equals the gated scores
+    with pytest.raises(SystemExit) as e:
+        main(["eval", str(ROOT / "evals/sample.jsonl"), "--ablate", "--answers"])
+    assert e.value.code == 2
+
+
+def test_ablation_modes_never_rewrite(ablation_assistant, monkeypatch):
+    monkeypatch.setattr(ablation_assistant.s, "rewrite", True)
+    q = "form QX-7741"  # short enough that hybrid search would ask the LLM for rewrites
+    for mode in ("vector", "keyword"):
+        hits = ablation_assistant.search(q, client=ExplodingClient(), mode=mode)
+        assert [h.chunk.chunk_id for h in hits] == [h.chunk.chunk_id for h in ablation_assistant.search(q, mode=mode)]
+    with pytest.raises(AssertionError):
+        ablation_assistant.search(q, client=ExplodingClient())  # hybrid does rewrite, proving the flag is live

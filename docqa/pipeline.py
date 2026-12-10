@@ -51,8 +51,10 @@ class Assistant:
                 log(f"  ! failed {path.name}: {e}")
         return stats
 
-    def search(self, question: str, top_k: int | None = None, client=None):
+    def search(self, question: str, top_k: int | None = None, client=None, mode: str = "hybrid"):
         k = top_k or self.s.top_k
+        if mode != "hybrid":  # ablation: one retriever on the original question, no rewrite
+            return retrieve(self.index, question, k, self.s.candidates, self.reranker, mode=mode)
         queries = self.search_queries(question, client)
         if len(queries) == 1:  # no rewrite: the original single-query path, unchanged
             return retrieve(self.index, question, k, self.s.candidates, self.reranker)

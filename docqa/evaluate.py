@@ -15,6 +15,8 @@ Answer metrics (with --answers, uses the LLM):
   keyword     answer contains every expected keyword
   refusal     unanswerable questions answered with the refusal sentence
   numbers     share of non-refusal answers whose every number is in a passage its sentence cites
+Ablation (with --ablate, free): hit@k and MRR for vector-only, keyword-only and hybrid retrieval
+on the same index, printed as a Markdown table, to show what each component adds.
 Faithfulness (with --answers --judge, a second LLM call per non-refusal answer):
   supported   share of judged answers the judge marks SUPPORTED against their cited passages
   verdicts    count of each verdict; "invalid" counts judge replies with no clear verdict
@@ -59,11 +61,12 @@ def _numbers_share(rows: list[dict]) -> float | None:
     return round(sum(not r["unsupported_numbers"] for r in claims) / len(claims), 3) if claims else None
 
 
-def run_eval(assistant, items: list[dict], with_answers: bool = False, client=None, judge: bool = False) -> dict:
+def run_eval(assistant, items: list[dict], with_answers: bool = False, client=None, judge: bool = False,
+             mode: str = "hybrid") -> dict:
     rows, hits_at_k, rr = [], [], []
     for item in items:
         answerable = item.get("answerable", True)
-        hits = assistant.search(item["question"], client=client)
+        hits = assistant.search(item["question"], client=client, mode=mode)
         rank = next((i for i, h in enumerate(hits, 1) if _is_match(h, item)), None) if answerable else None
         row = {"question": item["question"], "rank": rank}
         if answerable:
@@ -98,3 +101,24 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
     if with_answers and judge:
         summary.update(_judge_summary(rows))
     return {"summary": summary, "rows": rows}
+
+
+ABLATION_LABELS = {"vector": "vector only", "keyword": "keyword only (BM25)", "hybrid": "hybrid (RRF)"}
+
+
+def run_ablation(assistant, items: list[dict]) -> list[dict]:
+    """Retrieval metrics for each retriever alone and fused, on the same index and questions."""
+    from .retrieve import MODES
+
+    return [{"mode": m, **run_eval(assistant, items, mode=m)["summary"]} for m in MODES]
+
+
+def _fmt(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.3f}"
+
+
+def ablation_table(rows: list[dict], k: int) -> str:
+    """Markdown table of hit@k and MRR per retrieval configuration."""
+    lines = [f"| retrieval | hit@{k} | MRR |", "|---|---|---|"]
+    lines += [f"| {ABLATION_LABELS[r['mode']]} | {_fmt(r['hit@k'])} | {_fmt(r['mrr'])} |" for r in rows]
+    return "\n".join(lines)
