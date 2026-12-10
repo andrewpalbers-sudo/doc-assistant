@@ -472,6 +472,167 @@ def test_overlap_tail_mixes_rows_and_prose_by_line():
     assert _overlap_tail(["x y z w", "p | q r"], 4) == "p | q r"
 
 
+# --- T7: MCP server for search --------------------------------------------------------
+
+import io  # noqa: E402
+import json  # noqa: E402
+
+from docqa.mcp_server import MCPServer, serve  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def mcp(tmp_path_factory):
+    from reportlab.pdfgen import canvas
+
+    corpus = tmp_path_factory.mktemp("mcp_corpus")
+    c = canvas.Canvas(str(corpus / "Lease_Terms.pdf"))
+    for text in ("Section 1. The tenant pays rent on the first day of each month.",
+                 "Section 2. Pets: one cat or one dog under 30 pounds, with a pet deposit of 400 dollars.",
+                 "Section 3. Either party may end the lease with 60 days written notice."):
+        c.drawString(72, 720, text)
+        c.showPage()
+    c.save()
+    (corpus / "parking.txt").write_text("Visitor parking is allowed in spaces marked V until 10 pm.", encoding="utf-8")
+    a = Assistant(Settings(index_dir=tmp_path_factory.mktemp("mcp_idx"), embedder="hash", rerank=False))
+    assert a.ingest(corpus, log=lambda *_: None)["failed"] == 0
+    return MCPServer(a)
+
+
+def _rpc(server, method, params=None, msg_id=1):
+    msg = {"jsonrpc": "2.0", "id": msg_id, "method": method}
+    if params is not None:
+        msg["params"] = params
+    return server.handle(msg)
+
+
+def _call(server, name, arguments):
+    return _rpc(server, "tools/call", {"name": name, "arguments": arguments})["result"]
+
+
+def test_mcp_initialize_and_list_tools(mcp):
+    init = _rpc(mcp, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t"}})
+    assert init["id"] == 1 and init["result"]["capabilities"] == {"tools": {}}
+    assert init["result"]["protocolVersion"] == "2025-06-18" and init["result"]["serverInfo"]["name"] == "docqa"
+    assert mcp.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+    tools = {t["name"]: t for t in _rpc(mcp, "tools/list")["result"]["tools"]}
+    assert set(tools) == {"search_documents", "list_documents"}
+    schema = tools["search_documents"]["inputSchema"]
+    assert schema["required"] == ["query"] and schema["properties"]["k"]["maximum"] == 20
+    assert schema["properties"]["k"]["minimum"] == 1 and schema["properties"]["query"]["type"] == "string"
+    assert tools["list_documents"]["inputSchema"]["type"] == "object"
+    assert all("Returns" in t["description"] for t in tools.values())
+
+
+def test_mcp_search_returns_file_and_page(mcp):
+    res = _call(mcp, "search_documents", {"query": "pet deposit for a dog", "k": 3})
+    assert res["isError"] is False
+    top = res["structuredContent"]["passages"][0]
+    assert (top["file"], top["page"], top["rank"]) == ("Lease_Terms.pdf", 2, 1) and "400 dollars" in top["text"]
+    assert len(res["structuredContent"]["passages"]) <= 3
+    assert json.loads(res["content"][0]["text"]) == res["structuredContent"]
+    default = _call(mcp, "search_documents", {"query": "notice to end the lease"})
+    assert default["structuredContent"]["passages"][0]["page"] == 3
+
+
+def test_mcp_list_documents(mcp):
+    res = _call(mcp, "list_documents", {})
+    assert res["structuredContent"] == {"documents": [{"file": "Lease_Terms.pdf", "pages": 3}, {"file": "parking.txt", "pages": 1}], "count": 2}
+    assert _rpc(mcp, "tools/call", {"name": "list_documents"})["result"]["isError"] is False  # arguments omitted
+
+
+@pytest.mark.parametrize("arguments, message", [
+    ({"query": ""}, "must not be empty"),
+    ({"query": "   "}, "must not be empty"),
+    ({}, "query must be a string"),
+    ({"query": 42}, "query must be a string"),
+    ({"query": "rent", "k": 0}, "between 1 and 20"),
+    ({"query": "rent", "k": 21}, "between 1 and 20"),
+    ({"query": "rent", "k": "5"}, "k must be an integer"),
+    ({"query": "rent", "k": 2.5}, "k must be an integer"),
+    ({"query": "rent", "k": True}, "k must be an integer"),
+    ({"query": "rent", "top": 3}, "unknown argument"),
+])
+def test_mcp_search_invalid_input_is_error_result(mcp, arguments, message):
+    res = _call(mcp, "search_documents", arguments)
+    assert res["isError"] is True and message in res["content"][0]["text"]
+    assert "structuredContent" not in res
+
+
+def test_mcp_protocol_errors(mcp):
+    assert _call(mcp, "list_documents", {"x": 1})["isError"] is True
+    assert _rpc(mcp, "tools/call", {"name": "search_documents", "arguments": ["rent"]})["result"]["isError"] is True
+    assert _rpc(mcp, "tools/call", {"name": "delete_everything", "arguments": {}})["error"]["code"] == -32602
+    assert _rpc(mcp, "resources/list")["error"]["code"] == -32601
+    assert mcp.handle({"id": 3, "method": "ping"})["error"]["code"] == -32600  # missing jsonrpc
+    assert mcp.handle([1, 2])["error"]["code"] == -32600
+    assert _rpc(mcp, "ping", msg_id="abc") == {"jsonrpc": "2.0", "id": "abc", "result": {}}
+
+
+def test_mcp_tool_crash_is_internal_error_not_exit(mcp, monkeypatch):
+    def boom(*a, **kw):
+        raise KeyError("index broke")
+
+    monkeypatch.setattr(mcp.assistant, "search", boom)
+    reply = _rpc(mcp, "tools/call", {"name": "search_documents", "arguments": {"query": "rent"}}, msg_id=9)
+    assert reply == {"jsonrpc": "2.0", "id": 9, "error": {"code": -32603, "message": "internal error"}}
+
+
+def test_mcp_serve_stdio_loop(mcp):
+    lines = [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
+        json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        "{not json",
+        "",
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "search_documents", "arguments": {"query": "visitor parking", "k": 1}}}),
+    ]
+    out = io.StringIO()
+    serve(mcp, io.StringIO("\n".join(lines) + "\n"), out)
+    replies = [json.loads(l) for l in out.getvalue().splitlines()]
+    assert [r.get("id") for r in replies] == [1, None, 2]
+    assert replies[1]["error"]["code"] == -32700
+    assert replies[2]["result"]["structuredContent"]["passages"][0]["file"] == "parking.txt"
+
+
+def test_cli_mcp_command(cli_index, monkeypatch, capsys):
+    from docqa.cli import main
+
+    req = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_documents", "arguments": {}}}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(req) + "\n"))
+    capsys.readouterr()
+    main(["mcp"])
+    reply = json.loads(capsys.readouterr().out)
+    assert reply["result"]["structuredContent"]["count"] > 0
+
+
+def test_mcp_bad_tool_names_and_versions(mcp):
+    for name in (["x"], {"a": 1}, None, 7):
+        assert _rpc(mcp, "tools/call", {"name": name, "arguments": {}})["error"]["code"] == -32602
+    assert _rpc(mcp, "initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == "2025-06-18"
+    assert _rpc(mcp, "initialize", {"protocolVersion": "2024-11-05"})["result"]["protocolVersion"] == "2024-11-05"
+    assert _call(mcp, "search_documents", {"query": "rent", "k": 2.0})["isError"] is False
+
+
+def test_mcp_serve_survives_hostile_lines(mcp, monkeypatch):
+    lines = [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": ["x"]}}),
+        "[" * 100000,
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+    ]
+    out = io.StringIO()
+    serve(mcp, io.StringIO("\n".join(lines) + "\n"), out)
+    replies = [json.loads(l) for l in out.getvalue().splitlines()]
+    assert [r["error"]["code"] for r in replies[:2]] == [-32602, -32700]
+    assert replies[2] == {"jsonrpc": "2.0", "id": 2, "result": {}}
+
+    def boom(message):
+        raise RuntimeError("handler bug")
+
+    monkeypatch.setattr(mcp, "handle", boom)
+    out = io.StringIO()
+    serve(mcp, io.StringIO(json.dumps({"jsonrpc": "2.0", "id": 5, "method": "ping"}) + "\n"), out)
+    assert json.loads(out.getvalue())["error"] == {"code": -32603, "message": "internal error"}
+
 # --- T9: numeric grounding check ------------------------------------------------------
 
 from docqa.chunking import Chunk  # noqa: E402
