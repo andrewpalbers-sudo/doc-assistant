@@ -478,3 +478,11 @@ def test_cli_ask_warns_on_unsupported_numbers(cli_index, capsys, monkeypatch):
     client = FakeClient("See the policy [1].")
     main(["ask", "What is the late fee?"])
     assert "numbers not found" not in capsys.readouterr().out
+
+
+def test_numbers_ignore_list_markers_and_abbreviations():
+    passage = "The deposit is $500. Rent is $1,800, due on the 5th."
+    ans = _ask("Key points:\n1. The deposit is $500 [1].\n2) Rent is $1,800 [1].\n- Due on day 5 [1].", passage)
+    assert ans.unsupported_numbers == []
+    assert _ask("Rent is due on day 5, e.g. by the 5th [1].", passage).unsupported_numbers == []
+    assert _ask("Key points:\n1. The deposit is $600 [1].", passage).unsupported_numbers == ["600"]

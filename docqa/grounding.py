@@ -1,8 +1,9 @@
 """Numeric grounding: every number in an answer sentence must appear in a passage that sentence cites.
 
 Wrong figures are the most damaging RAG error, and checking them needs no LLM:
-- The answer is split into sentences (on . ! ? followed by space, and on line breaks). A sentence
-  made only of citation markers ("[2]") belongs to the sentence before it.
+- The answer is split into sentences (on . ! ? followed by a space and not a lowercase letter, and
+  on line breaks). Numbered or bulleted list markers ("1.", "2)", "-") are not figures and are
+  removed first. A sentence made only of citation markers ("[2]") belongs to the sentence before it.
 - Numbers are compared by value, not by format: "$1,200", "1200" and "1,200.00" are all 1200;
   "4%" and "4 percent" are both 4. Units are not compared.
 - A sentence's numbers are looked up only in the passages it validly cites. A number in a
@@ -17,7 +18,8 @@ from decimal import Decimal, InvalidOperation
 
 _CITE_RE = re.compile(r"\[(\d+)\]")
 _NUM_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
-_SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+_SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?![a-z])|\n+")  # "e.g. the 5th" stays one sentence
+_LIST_MARKER_RE = re.compile(r"^[ \t]*(?:\d+[.)]|[-*\u2022])[ \t]+", re.MULTILINE)
 
 
 def normalize_number(token: str) -> str:
@@ -41,7 +43,7 @@ def number_values(text: str) -> set[str]:
 
 def split_sentences(text: str) -> list[str]:
     sentences: list[str] = []
-    for part in (p.strip() for p in _SENT_SPLIT_RE.split(text)):
+    for part in (p.strip() for p in _SENT_SPLIT_RE.split(_LIST_MARKER_RE.sub("", text))):
         if not part:
             continue
         if sentences and not _CITE_RE.sub("", part).strip(" .!?"):
