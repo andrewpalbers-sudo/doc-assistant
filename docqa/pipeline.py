@@ -50,8 +50,8 @@ class Assistant:
                 log(f"  ! failed {path.name}: {e}")
         return stats
 
-    def search(self, question: str, top_k: int | None = None):
-        return retrieve(self.index, question, top_k or self.s.top_k, self.s.candidates, self.reranker)
+    def search(self, question: str, top_k: int | None = None, mode: str = "hybrid"):
+        return retrieve(self.index, question, top_k or self.s.top_k, self.s.candidates, self.reranker, mode=mode)
 
     def ask(self, question: str, client=None):
         from .answer import answer
