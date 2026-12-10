@@ -1,0 +1,20 @@
+{"question": "How much does the commuter benefit pay each month?", "doc": "Employee_Handbook", "page": 9, "keywords": ["$150"]}
+{"question": "What share of my salary does the company match in the retirement plan?", "doc": "Employee_Handbook", "page": 9, "keywords": ["4%"]}
+{"question": "Is the transit subsidy taken out before or after tax?", "doc": "Employee_Handbook", "page": 9, "keywords": ["pre-tax"]}
+{"question": "Is the return window still 30 days?", "doc": "Refund_Policy_2026", "page": 4, "keywords": ["45 days"]}
+{"question": "Do refunds still take up to 14 business days?", "doc": "Refund_Policy_2026", "page": 4, "keywords": ["5 business days"]}
+{"question": "Under the 2023 edition of the return policy, how long did customers have to return items?", "doc": "Return_Policy_2023_OLD", "page": 2, "keywords": ["30 days"]}
+{"question": "If I lose my work computer, how soon must I tell someone?", "doc": "infosec_policy", "page": 1, "keywords": ["1 hour"]}
+{"question": "How much can I spend on food per day on a business trip?", "doc": "Employee_Handbook", "page": 7, "keywords": ["$65"]}
+{"question": "Can I get my money back for a monogrammed jacket?", "doc": "Refund_Policy_2026", "page": 5, "keywords": ["personalized embroidery"]}
+{"question": "What happens if we pay the fabric supplier late?", "doc": "Cascade_Textile_MSA", "page": 3, "keywords": ["1% per month"]}
+{"question": "How long does a parcel take to arrive with the cheapest delivery option?", "doc": "shipping_faq", "page": 1, "keywords": ["3 to 7 business days"]}
+{"question": "How long after a baby arrives can a new parent use their paid leave?", "doc": "Employee_Handbook", "page": 6, "keywords": ["first year"]}
+{"question": "Which cities are we thinking of expanding into?", "doc": "Q3_2026_Board_Memo", "page": 3, "keywords": ["Boise", "Spokane"]}
+{"question": "What portion of Q3 2026 sales came from the website?", "doc": "Q3_2026_Board_Memo", "page": 3, "keywords": ["37%"]}
+{"question": "What is the most vacation time I can save up?", "doc": "Employee_Handbook", "page": 4, "keywords": ["30 days"]}
+{"question": "Do I need a second login step to get into the HR system?", "doc": "infosec_policy", "page": 1, "keywords": ["Multi-factor authentication"]}
+{"question": "How many weeks of paid leave do employees get to care for a sick parent?", "answerable": false}
+{"question": "What was net revenue in Q2 2026?", "answerable": false}
+{"question": "How often are employees forced to change their passwords?", "answerable": false}
+{"question": "Does the dental plan cover braces?", "answerable": false}

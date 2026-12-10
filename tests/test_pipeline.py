@@ -472,6 +472,56 @@ def test_overlap_tail_mixes_rows_and_prose_by_line():
     assert _overlap_tail(["x y z w", "p | q r"], 4) == "p | q r"
 
 
+# --- T10: hard eval set ---------------------------------------------------------------
+
+
+def _fixture_pages() -> dict[str, dict[int, str]]:
+    from docqa.loaders import iter_files, load_file
+
+    return {f.name: {p.page: p.text for p in load_file(f)} for f in iter_files(ROOT / "evals/fixture_corpus")}
+
+
+def test_hard_evalset_is_well_formed_and_grounded():
+    items = load_evalset(ROOT / "evals/hard.jsonl")
+    unanswerable = [i for i in items if i.get("answerable", True) is False]
+    assert len(items) >= 12 and len(unanswerable) >= 3
+    assert all(set(i) == {"question", "answerable"} for i in unanswerable)
+    sample = {i["question"] for i in load_evalset(ROOT / "evals/sample.jsonl")}
+    assert len({i["question"] for i in items}) == len(items) and not sample & {i["question"] for i in items}
+    pages = _fixture_pages()
+    for item in (i for i in items if i.get("answerable", True)):
+        files = [name for name in pages if item["doc"].lower() in name.lower()]
+        assert len(files) == 1, (item["question"], files)  # doc names exactly one fixture file
+        text = pages[files[0]].get(item["page"])
+        assert text is not None, (item["question"], files[0], item["page"])
+        assert item["keywords"] and all(k in text for k in item["keywords"]), (item["question"], item["keywords"])
+
+
+def test_hard_evalset_covers_known_weak_spots():
+    items = [i for i in load_evalset(ROOT / "evals/hard.jsonl") if i.get("answerable", True)]
+    tables = [i for i in items if i["doc"] == "Employee_Handbook" and i["page"] == 9]
+    pages = _fixture_pages()["Employee_Handbook_2026.docx"][9]
+    assert len(tables) >= 2 and all(any(k in line and " | " in line for line in pages.splitlines())
+                                    for i in tables for k in i["keywords"])  # values sit in table rows
+    assert any(i["doc"] == "Return_Policy_2023_OLD" for i in items)  # asked about the old policy on purpose
+    assert sum(i["doc"] == "Refund_Policy_2026" and any(w in i["question"] for w in ("30 days", "14 business days"))
+               for i in items) >= 2  # old figures in the question, current policy expected
+
+
+def test_cli_eval_runs_hard_set(cli_index, capsys):
+    import json
+
+    from docqa.cli import main
+
+    capsys.readouterr()
+    main(["eval", str(ROOT / "evals/hard.jsonl")])
+    out = capsys.readouterr().out
+    summary = json.loads(out[out.index("{"):])
+    assert summary["questions"] == len(load_evalset(ROOT / "evals/hard.jsonl"))
+    unanswerable = sum(not i.get("answerable", True) for i in load_evalset(ROOT / "evals/hard.jsonl"))
+    assert sum(line.startswith("  n/a  ") for line in out.splitlines()) == unanswerable
+    assert 0.0 <= summary["hit@k"] <= 1.0
+
 # --- T7: MCP server for search --------------------------------------------------------
 
 import io  # noqa: E402
