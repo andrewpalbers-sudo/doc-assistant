@@ -8,7 +8,6 @@ Newest last. Each loop run reads the last 3 entries and the Lessons first.
 - Build PRs never edit TASK.md or PROGRESS.md; the run entry goes in one new file, `progress/<date>-<ID>.md` (Gatekeeper rejected #3 and #4 for this).
 - Before writing the Done-check test, run it against the old code; if it already passes, find the real gap and test that too (T4, Gatekeeper note on #4).
 - A chunking, overlap or truncation rule that treats one structure specially must handle every paragraph in the chunk, not only the last (Gatekeeper rejection of #4).
-- When parsing LLM output into a metric, require the exact format and treat anything else as invalid; test negations ("NOT X") (T2).
 
 ## 2026-12-08 - SETUP - DONE
 Repo created from the Dec 7 build. pytest 8/8. Added the eval gate (frozen corpus, median of 3, floor hit@k 0.75 / mrr 0.54), LOOP.md, TASK.md, CI.
