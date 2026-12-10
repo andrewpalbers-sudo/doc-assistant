@@ -34,7 +34,7 @@ def main(argv=None):
     ps = sub.add_parser("search"); ps.add_argument("query"); ps.add_argument("-k", type=int, default=6)
     pe = sub.add_parser("eval"); pe.add_argument("file"); pe.add_argument("--answers", action="store_true")
     pe.add_argument("--judge", action="store_true", help="with --answers: grade each answer against its cited passages")
-    pe.add_argument("--ablate", action="store_true", help="retrieval only: hit@k and MRR for vector, keyword and hybrid")
+    pe.add_argument("--ablate", action="store_true", help="retrieval only: hit@k and MRR for vector, keyword and hybrid (reranker and rewriting off in every row)")
     pe.add_argument("--out", help="write full results JSON here")
     sub.add_parser("docs")
     args = p.parse_args(argv)
