@@ -10,7 +10,10 @@ import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
+from typing import TYPE_CHECKING, Iterator
+
+if TYPE_CHECKING:
+    from docx.table import Table, _Row
 
 SUPPORTED = {".pdf", ".docx", ".txt", ".md", ".html", ".htm"}
 PSEUDO_PAGE_CHARS = 3000
@@ -62,14 +65,35 @@ def _read_pdf(path: Path) -> list[str]:
     return [(pg.extract_text() or "") for pg in reader.pages]
 
 
+def _table_row(row: _Row) -> str:
+    """One table row as one line: cells joined by ' | '. A merged cell is listed once,
+    and line breaks inside a cell become spaces so the row stays on one line."""
+    cells: list[str] = []
+    seen: set[int] = set()
+    for cell in row.cells:
+        if id(cell._tc) in seen:  # python-docx repeats a horizontally merged cell
+            continue
+        seen.add(id(cell._tc))
+        cells.append(" ".join(cell.text.split()))
+    return " | ".join(cells)
+
+
+def _table_text(table: Table) -> str:
+    """A table as one block (rows on consecutive lines), so it stays on one page and chunk."""
+    rows = [_table_row(r) for r in table.rows]
+    return "\n".join(r for r in rows if r.replace("|", "").strip())
+
+
 def _read_docx(path: Path) -> list[str]:
     import docx
+    from docx.table import Table as DocxTable
 
     d = docx.Document(str(path))
-    parts = [p.text for p in d.paragraphs if p.text.strip()]
-    for table in d.tables:  # tables hold a lot of policy detail; keep them as pipe rows
-        for row in table.rows:
-            parts.append(" | ".join(c.text.strip() for c in row.cells))
+    parts: list[str] = []
+    for item in d.iter_inner_content():  # document order, so a table sits on its own page
+        text = _table_text(item) if isinstance(item, DocxTable) else item.text
+        if text.strip():
+            parts.append(text)
     return _split_pseudo_pages("\n\n".join(parts))
 
 
