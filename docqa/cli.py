@@ -62,6 +62,8 @@ def main(argv=None):
             print(f"  WARNING: answer cited sources that do not exist: {ans.invalid_citations}")
         if not ans.grounded:
             print("  WARNING: answer is not grounded in the sources")
+        if ans.unsupported_numbers:
+            print(f"  WARNING: numbers not found in the passages their sentence cites: {ans.unsupported_numbers}")
     elif args.cmd == "eval":
         from .evaluate import load_evalset, run_eval
 
