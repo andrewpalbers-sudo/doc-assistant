@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Collection
 from pathlib import Path
 
 from .chunking import chunk_page
@@ -51,14 +52,17 @@ class Assistant:
                 log(f"  ! failed {path.name}: {e}")
         return stats
 
-    def search(self, question: str, top_k: int | None = None, client=None, mode: str = "hybrid"):
+    def search(self, question: str, top_k: int | None = None, client=None, mode: str = "hybrid",
+               allowed_docs: Collection[str] | None = None):
+        """Retrieve passages; `allowed_docs` (file names or doc ids) limits the search to those documents."""
         k = top_k or self.s.top_k
         if mode != "hybrid":  # ablation: one retriever on the original question, no rewrite
-            return retrieve(self.index, question, k, self.s.candidates, self.reranker, mode=mode)
+            return retrieve(self.index, question, k, self.s.candidates, self.reranker, mode=mode,
+                            allowed_docs=allowed_docs)
         queries = self.search_queries(question, client)
         if len(queries) == 1:  # no rewrite: the original single-query path, unchanged
-            return retrieve(self.index, question, k, self.s.candidates, self.reranker)
-        return retrieve_multi(self.index, queries, k, self.s.candidates, self.reranker)
+            return retrieve(self.index, question, k, self.s.candidates, self.reranker, allowed_docs=allowed_docs)
+        return retrieve_multi(self.index, queries, k, self.s.candidates, self.reranker, allowed_docs=allowed_docs)
 
     def search_queries(self, question: str, client=None) -> list[str]:
         """The question itself, plus LLM rewrites when DOCQA_REWRITE is on and the question is short."""
@@ -66,7 +70,9 @@ class Assistant:
             return [question]
         return [question] + rewrite_queries(question, self.s.llm_model, client=client)
 
-    def ask(self, question: str, client=None):
+    def ask(self, question: str, client=None, allowed_docs: Collection[str] | None = None):
+        """Answer from the index; with `allowed_docs`, only those documents can be retrieved or cited."""
         from .answer import answer
 
-        return answer(question, self.search(question, client=client), self.s.llm_model, client=client)
+        hits = self.search(question, client=client, allowed_docs=allowed_docs)
+        return answer(question, hits, self.s.llm_model, client=client)
