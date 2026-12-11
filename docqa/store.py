@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection
 from pathlib import Path
 
 import numpy as np
@@ -79,6 +80,26 @@ class Index:
             out[c.doc_name] = max(out.get(c.doc_name, 0), c.page)
         return out
 
+    def chunk_ids_for(self, allowed_docs: Collection[str] | None) -> set[str] | None:
+        """Chunk ids of the allowed documents, matched by file name or doc id; None means no filter.
+
+        An empty collection allows nothing. A string is refused: it would be read letter by letter.
+        A file name shared by several documents (same name in different folders) is refused as
+        ambiguous, since allowing one would silently allow the others; pass their doc ids instead.
+        """
+        if allowed_docs is None:
+            return None
+        if isinstance(allowed_docs, str):
+            raise TypeError("allowed_docs must be a collection of document names or ids, not a string")
+        allowed = set(allowed_docs)
+        ids_by_name: dict[str, set[str]] = {}
+        for c in self.chunks.values():
+            ids_by_name.setdefault(c.doc_name, set()).add(c.doc_id)
+        ambiguous = sorted(n for n in allowed if len(ids_by_name.get(n, ())) > 1 and n not in self.doc_ids())
+        if ambiguous:
+            raise ValueError(f"document name(s) {ambiguous} match several documents; pass doc ids instead")
+        return {cid for cid, c in self.chunks.items() if c.doc_name in allowed or c.doc_id in allowed}
+
     # ---------- writes ----------
     def add(self, chunks: list[Chunk], batch: int = 128):
         new = [c for c in chunks if c.chunk_id not in self.chunks]
@@ -99,20 +120,24 @@ class Index:
         return len(new)
 
     # ---------- reads ----------
-    def vector_search(self, query: str, n: int) -> list[tuple[str, float]]:
+    def vector_search(self, query: str, n: int, only: set[str] | None = None) -> list[tuple[str, float]]:
         """Exact cosine search over every stored embedding.
 
         Chroma's HNSW index is approximate and its build is not repeatable, so the same
         query could rank differently between runs. Exact search is deterministic and fast
         enough for document piles of tens of thousands of chunks. Ties break by chunk id.
+        `only` restricts results to those chunk ids before the top n are taken.
         """
-        if not self.chunks:
+        if not self.chunks or only is not None and not only:
             return []
         ids, mat = self._embedding_matrix()
         q = np.asarray(self.embedder.embed_query(query), dtype=np.float32)
         q = q / (np.linalg.norm(q) or 1.0)
         sims = mat @ q
-        ranked = sorted(zip(ids, sims.tolist()), key=lambda x: (-round(x[1], 6), x[0]))
+        pairs = zip(ids, sims.tolist())
+        if only is not None:
+            pairs = [(cid, sim) for cid, sim in pairs if cid in only]
+        ranked = sorted(pairs, key=lambda x: (-round(x[1], 6), x[0]))
         return ranked[:n]
 
     def _embedding_matrix(self) -> tuple[list[str], np.ndarray]:
@@ -126,8 +151,13 @@ class Index:
             self._matrix = (ids, mat / norms)
         return self._matrix
 
-    def keyword_search(self, query: str, n: int) -> list[tuple[str, float]]:
-        if not self.chunks:
+    def keyword_search(self, query: str, n: int, only: set[str] | None = None) -> list[tuple[str, float]]:
+        """BM25 over every chunk; `only` restricts results to those chunk ids before the top n are taken.
+
+        Term statistics (IDF, average length) still come from the whole index, so filtering never
+        changes an allowed chunk's score, only which chunks are returned.
+        """
+        if not self.chunks or only is not None and not only:
             return []
         if self._bm25 is None:
             from rank_bm25 import BM25Okapi
@@ -135,5 +165,8 @@ class Index:
             self._ids = sorted(self.chunks)
             self._bm25 = BM25Okapi([tokenize(self.chunks[i].embed_text) for i in self._ids])
         scores = self._bm25.get_scores(tokenize(query))
-        ranked = sorted(zip(self._ids, scores), key=lambda x: (-round(float(x[1]), 6), x[0]))
+        pairs = zip(self._ids, scores)
+        if only is not None:
+            pairs = [(cid, s) for cid, s in pairs if cid in only]
+        ranked = sorted(pairs, key=lambda x: (-round(float(x[1]), 6), x[0]))
         return [(cid, float(s)) for cid, s in ranked[:n] if s > 0]

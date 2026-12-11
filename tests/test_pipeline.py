@@ -871,3 +871,117 @@ def test_ablation_modes_never_rewrite(ablation_assistant, monkeypatch):
         assert [h.chunk.chunk_id for h in hits] == [h.chunk.chunk_id for h in ablation_assistant.search(q, mode=mode)]
     with pytest.raises(AssertionError):
         ablation_assistant.search(q, client=ExplodingClient())  # hybrid does rewrite, proving the flag is live
+
+
+# ---------- T5: per-document access control ----------
+
+class CiteAllClient:
+    """Fake client that cites every source it was shown, so any passage it saw becomes a citation."""
+
+    def __init__(self):
+        self.calls = 0
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, **kw):
+        self.calls += 1
+        n = kw["messages"][0]["content"].count(" (file: ")  # one "[i] (file: ..., page p)" header per source
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text="See " + "".join(f"[{i}]" for i in range(1, n + 1)) + ".")])
+
+
+ACL_QUESTIONS = [
+    "What is our refund policy?",
+    "How long do customers have to return an item for a full refund?",
+    "What are the payment terms with Cascade?",
+    "refunds",
+]
+
+
+def test_disallowed_document_never_in_hits_or_citations(assistant):
+    allowed = ["Employee_Handbook_2026.docx", "Cascade_Textile_MSA.txt"]
+    for q in ACL_QUESTIONS:
+        unfiltered = {h.chunk.doc_name for h in assistant.search(q)}
+        assert unfiltered - set(allowed), q  # without the filter, other documents do come up
+        client = CiteAllClient()
+        ans = assistant.ask(q, client=client, allowed_docs=allowed)
+        assert client.calls == 1 and ans.hits and ans.citations
+        assert len(ans.citations) == len(ans.hits) and not ans.invalid_citations
+        assert {h.chunk.doc_name for h in ans.hits} <= set(allowed), q
+        assert {c.doc_name for c in ans.citations} <= set(allowed), q
+
+
+def test_access_filter_applies_before_top_k(assistant):
+    # the refund question's best passages are in the refund policy; filtered out, the slots are refilled
+    q = "What is our refund policy?"
+    assert assistant.search(q)[0].chunk.doc_name == "Refund_Policy_2026.pdf"
+    others = sorted(assistant.index.documents().keys() - {"Refund_Policy_2026.pdf"})
+    hits = assistant.search(q, allowed_docs=others)
+    assert len(hits) == assistant.s.top_k
+    assert all(h.chunk.doc_name != "Refund_Policy_2026.pdf" for h in hits)
+
+
+@pytest.mark.parametrize("mode", ["vector", "keyword", "hybrid"])
+def test_access_filter_in_every_retrieval_mode(assistant, mode):
+    allowed = {"shipping_faq.html"}
+    for q in ACL_QUESTIONS:
+        hits = retrieve(assistant.index, q, 6, 30, mode=mode, allowed_docs=allowed)
+        assert all(h.chunk.doc_name in allowed for h in hits), (mode, q)
+        only = assistant.index.chunk_ids_for(allowed)
+        assert all(cid in only for cid, _ in assistant.index.vector_search(q, 30, only))
+        assert all(cid in only for cid, _ in assistant.index.keyword_search(q, 30, only))
+
+
+def test_access_filter_with_query_rewrites(assistant, monkeypatch):
+    monkeypatch.setattr(assistant.s, "rewrite", True)
+    allowed = ["Q3_2026_Board_Memo.pdf"]
+    client = RewriteClient("- refund window annual plan\n- Cascade payment terms net days")
+    hits = assistant.search("refunds", client=client, allowed_docs=allowed)
+    assert client.calls["rewrite"] == 1 and hits
+    assert {h.chunk.doc_name for h in hits} == set(allowed)
+    multi = retrieve_multi(assistant.index, ["refunds", "Cascade payment terms"], allowed_docs=allowed)
+    assert multi and {h.chunk.doc_name for h in multi} == set(allowed)
+
+
+def test_access_filter_none_is_unchanged(assistant):
+    for q in ACL_QUESTIONS:
+        assert _snapshot(assistant.search(q, allowed_docs=None)) == _snapshot(assistant.search(q))
+        assert _snapshot(retrieve(assistant.index, q, allowed_docs=None)) == _snapshot(retrieve(assistant.index, q))
+
+
+def test_access_filter_empty_or_unknown_allows_nothing(assistant):
+    for allowed in ([], set(), ["No_Such_File.pdf"]):
+        assert assistant.search("What is our refund policy?", allowed_docs=allowed) == []
+        ans = assistant.ask("What is our refund policy?", client=ExplodingClient(), allowed_docs=allowed)
+        assert ans.text == NOT_FOUND and not ans.hits and not ans.citations
+
+
+def test_access_filter_matches_doc_id_and_refuses_string(assistant):
+    chunk = next(c for c in assistant.index.chunks.values() if c.doc_name == "Cascade_Textile_MSA.txt")
+    hits = assistant.search("payment terms", allowed_docs=[chunk.doc_id])
+    assert hits and {h.chunk.doc_id for h in hits} == {chunk.doc_id}
+    with pytest.raises(TypeError):
+        assistant.search("payment terms", allowed_docs="Cascade_Textile_MSA.txt")
+
+
+def test_access_filter_keeps_scores_of_allowed_chunks(assistant):
+    only = assistant.index.chunk_ids_for(["Refund_Policy_2026.pdf", "shipping_faq.html"])
+    for q in ACL_QUESTIONS:
+        n = len(assistant.index.chunks)
+        full_kw = dict(assistant.index.keyword_search(q, n))
+        full_vec = dict(assistant.index.vector_search(q, n))
+        assert all(full_kw[c] == s for c, s in assistant.index.keyword_search(q, n, only))
+        assert all(full_vec[c] == s for c, s in assistant.index.vector_search(q, n, only))
+
+
+def test_access_filter_refuses_ambiguous_file_name(tmp_path):
+    for folder, text in (("hr", "The CEO salary review is confidential."), ("legal", "The office party is on Friday.")):
+        (tmp_path / "docs" / folder).mkdir(parents=True)
+        (tmp_path / "docs" / folder / "notes.txt").write_text(text)
+    a = Assistant(Settings(index_dir=tmp_path / "idx", embedder="hash", rerank=False))
+    a.ingest(tmp_path / "docs", log=lambda *_: None)
+    with pytest.raises(ValueError, match="notes.txt"):
+        a.search("CEO salary", allowed_docs=["notes.txt"])
+    with pytest.raises(ValueError):
+        a.ask("CEO salary", client=ExplodingClient(), allowed_docs=["notes.txt"])
+    legal = next(c.doc_id for c in a.index.chunks.values() if "party" in c.text)
+    hits = a.search("CEO salary", allowed_docs=[legal])
+    assert hits and all("salary" not in h.chunk.text for h in hits)
