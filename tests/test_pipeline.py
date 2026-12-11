@@ -970,3 +970,18 @@ def test_access_filter_keeps_scores_of_allowed_chunks(assistant):
         full_vec = dict(assistant.index.vector_search(q, n))
         assert all(full_kw[c] == s for c, s in assistant.index.keyword_search(q, n, only))
         assert all(full_vec[c] == s for c, s in assistant.index.vector_search(q, n, only))
+
+
+def test_access_filter_refuses_ambiguous_file_name(tmp_path):
+    for folder, text in (("hr", "The CEO salary review is confidential."), ("legal", "The office party is on Friday.")):
+        (tmp_path / "docs" / folder).mkdir(parents=True)
+        (tmp_path / "docs" / folder / "notes.txt").write_text(text)
+    a = Assistant(Settings(index_dir=tmp_path / "idx", embedder="hash", rerank=False))
+    a.ingest(tmp_path / "docs", log=lambda *_: None)
+    with pytest.raises(ValueError, match="notes.txt"):
+        a.search("CEO salary", allowed_docs=["notes.txt"])
+    with pytest.raises(ValueError):
+        a.ask("CEO salary", client=ExplodingClient(), allowed_docs=["notes.txt"])
+    legal = next(c.doc_id for c in a.index.chunks.values() if "party" in c.text)
+    hits = a.search("CEO salary", allowed_docs=[legal])
+    assert hits and all("salary" not in h.chunk.text for h in hits)

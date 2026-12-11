@@ -84,12 +84,20 @@ class Index:
         """Chunk ids of the allowed documents, matched by file name or doc id; None means no filter.
 
         An empty collection allows nothing. A string is refused: it would be read letter by letter.
+        A file name shared by several documents (same name in different folders) is refused as
+        ambiguous, since allowing one would silently allow the others; pass their doc ids instead.
         """
         if allowed_docs is None:
             return None
         if isinstance(allowed_docs, str):
             raise TypeError("allowed_docs must be a collection of document names or ids, not a string")
         allowed = set(allowed_docs)
+        ids_by_name: dict[str, set[str]] = {}
+        for c in self.chunks.values():
+            ids_by_name.setdefault(c.doc_name, set()).add(c.doc_id)
+        ambiguous = sorted(n for n in allowed if len(ids_by_name.get(n, ())) > 1 and n not in self.doc_ids())
+        if ambiguous:
+            raise ValueError(f"document name(s) {ambiguous} match several documents; pass doc ids instead")
         return {cid for cid, c in self.chunks.items() if c.doc_name in allowed or c.doc_id in allowed}
 
     # ---------- writes ----------
