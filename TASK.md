@@ -10,7 +10,7 @@ Ordered. One task per run. Each Done check must pass in a cloud run with no API 
   Done check: new tests with a fake client cover all three verdicts and a malformed judge reply; existing CLI behavior without `--judge` is unchanged.
   Blocked by: T1
 
-- [ ] **T3 Query rewriting.** For vague or very short questions, rewrite into 2–3 search queries with the LLM, retrieve for each, and fuse with RRF. Off by default (`DOCQA_REWRITE=1`).
+- [x] (PR #3) **T3 Query rewriting.** For vague or very short questions, rewrite into 2–3 search queries with the LLM, retrieve for each, and fuse with RRF. Off by default (`DOCQA_REWRITE=1`).
   Done check: tests with a fake client show rewritten queries are fused and that the flag off leaves retrieval byte-identical; eval gate passes.
   Blocked by: T1
 
@@ -18,31 +18,42 @@ Ordered. One task per run. Each Done check must pass in a cloud run with no API 
   Done check: a test builds a .docx with a 3x3 table and asserts each row appears as one line in one chunk; eval gate passes.
   Blocked by: T1
 
-- [ ] **T5 Per-document access control.** `Assistant.ask(question, allowed_docs=[...])` searches only those documents (vector and keyword).
+- [x] (PR #12) **T5 Per-document access control.** `Assistant.ask(question, allowed_docs=[...])` searches only those documents (vector and keyword).
   Done check: a test proves a passage from a disallowed document never appears in hits or citations; eval gate passes with no filter.
   Blocked by: T1
 
 - [ ] **T6 README refresh.** Document the new flags, the eval gate, and the loop, and keep the real-embedding results row marked "run on PC".
-  Also document: old indexes must be rebuilt with `--reset` (doc-id scheme changed in T1), and re-ingest now parses each file before skipping it.
-  Done check: every command in the README runs in the cloud with the hash embedder, or is marked PC-only.
+  Also document: old indexes must be rebuilt with `--reset` (doc-id scheme changed in T1), and re-ingest now parses each file before skipping it. Cover what merged since: query rewriting (`DOCQA_REWRITE=1`), `eval --judge`, the numeric grounding check, `eval --ablate` with its table, `evals/hard.jsonl` with its hash-embedder numbers, `python -m docqa mcp`, and `allowed_docs`.
+  Done check: every command in the README runs in the cloud with the hash embedder, or is marked PC-only; a new test extracts each fenced shell command from README.md and fails if a `python -m docqa` subcommand or flag it names is not accepted by the CLI's argument parser.
+  Score: 3+3+3+2 = 11
   Blocked by: T2, T3, T4, T5
 
-- [ ] **T7 MCP server for search.** Add `python -m docqa mcp`: a stdio JSON-RPC server (Model Context Protocol) exposing two tools, `search_documents(query, k)` returning passages with file and page, and `list_documents()`. Validate inputs (empty query, k outside 1-20, wrong types) and return MCP error results instead of crashing; tool descriptions say what each returns. Lets any MCP client use the index with page citations, and is the MCP piece forward-deployed portfolios are expected to show.
+- [x] (PR #8) **T7 MCP server for search.** Add `python -m docqa mcp`: a stdio JSON-RPC server (Model Context Protocol) exposing two tools, `search_documents(query, k)` returning passages with file and page, and `list_documents()`. Validate inputs (empty query, k outside 1-20, wrong types) and return MCP error results instead of crashing; tool descriptions say what each returns. Lets any MCP client use the index with page citations, and is the MCP piece forward-deployed portfolios are expected to show.
   Done check: new tests (hash embedder, temp index from a small synthetic corpus) send `initialize`, `tools/list` and `tools/call` messages to the server's handler function and assert both tools are listed with input schemas, a search returns the expected file and page, and each invalid input returns an error result; `pytest -q` and `python scripts/eval_gate.py` pass. No network, no API key.
   Score: 3+3+2+3 = 11
   Blocked by: none
 
-- [ ] **T8 Retrieval ablation table.** Add `python -m docqa eval <file> --ablate`: runs retrieval metrics for vector-only, keyword-only and hybrid (RRF) on the same index and prints a Markdown table of hit@k and MRR per configuration, so the README can show what each component adds. Default `eval` output and hybrid retrieval stay byte-identical.
+- [x] (PR #9) **T8 Retrieval ablation table.** Add `python -m docqa eval <file> --ablate`: runs retrieval metrics for vector-only, keyword-only and hybrid (RRF) on the same index and prints a Markdown table of hit@k and MRR per configuration, so the README can show what each component adds. Default `eval` output and hybrid retrieval stay byte-identical.
   Done check: a test on a small synthetic corpus shows a question only BM25 finds (exact code like a section number) and one only the vector side finds, so the three rows differ; plain `eval` output is identical before and after; `pytest -q` and `python scripts/eval_gate.py` pass with `DOCQA_EMBEDDER=hash DOCQA_RERANK=0`.
   Score: 3+3+3+2 = 11
   Blocked by: none
 
-- [ ] **T9 Numeric grounding check.** After an answer is generated, check every number in each sentence (amounts, percents, day counts) against the passages that sentence cites; list numbers not found as `unsupported_numbers` on the Answer, warn in `ask`, and report the share of answers with none in `eval --answers`. A cheap deterministic guard against the most damaging RAG error, wrong figures.
+- [x] (PR #7) **T9 Numeric grounding check.** After an answer is generated, check every number in each sentence (amounts, percents, day counts) against the passages that sentence cites; list numbers not found as `unsupported_numbers` on the Answer, warn in `ask`, and report the share of answers with none in `eval --answers`. A cheap deterministic guard against the most damaging RAG error, wrong figures.
   Done check: fake-client tests cover a supported figure, a figure absent from its cited passage, the same figure in another format ("$1,200" in the answer, "1200" in the passage) counting as supported, a refusal, and a sentence citing several passages; existing answer tests unchanged; `pytest -q` and `python scripts/eval_gate.py` pass.
   Score: 3+3+3+3 = 12
   Blocked by: none
 
-- [ ] **T10 Hard eval set.** Add `evals/hard.jsonl` (new file; `evals/sample.jsonl` and the baseline stay untouched): at least 12 questions over the frozen fixture corpus aimed at known weak spots: values inside Word tables, the outdated 2023 return policy versus the current one, questions phrased without the document's own words, and 3 unanswerable ones. It is reported, not gated, so later tasks (T3, T8, T9) can show real before/after numbers.
+- [x] (PR #11) **T10 Hard eval set.** Add `evals/hard.jsonl` (new file; `evals/sample.jsonl` and the baseline stay untouched): at least 12 questions over the frozen fixture corpus aimed at known weak spots: values inside Word tables, the outdated 2023 return policy versus the current one, questions phrased without the document's own words, and 3 unanswerable ones. It is reported, not gated, so later tasks (T3, T8, T9) can show real before/after numbers.
   Done check: a new test loads `evals/hard.jsonl`, asserts at least 12 items with 3 or more unanswerable, and for every answerable item asserts its `doc` matches a fixture file and each keyword appears in the text of the named page as loaded by `docqa.loaders`; `python -m docqa eval evals/hard.jsonl` runs offline after ingesting `evals/fixture_corpus` with the hash embedder; `pytest -q` and `python scripts/eval_gate.py` pass.
   Score: 3+3+3+2 = 11
+  Blocked by: none
+
+- [ ] **T11 Scoped access for the MCP server and CLI.** T5 added `allowed_docs` to the Python API only. Add `--allow <file or doc id>` (repeatable) to `python -m docqa mcp`, `ask` and `search`, so an MCP client started with a scope can only search and list those documents; out-of-scope requests return the same results as an unknown document, never its text. Scoped permissions and input validation on an MCP server are what forward-deployed portfolios are expected to show.
+  Done check: tests with the hash embedder and a small synthetic corpus show that with `--allow` the MCP `search_documents` and `list_documents` results and the CLI `search` output never include a disallowed document, that an `--allow` name shared by two documents exits with an error, and that without `--allow` the MCP responses and CLI output are byte-identical to main; `pytest -q` and `python scripts/eval_gate.py` pass.
+  Score: 3+3+3+3 = 12
+  Blocked by: none
+
+- [ ] **T12 Abstain on weak retrieval.** Add an optional retrieval-confidence floor (`DOCQA_ABSTAIN_BELOW`, off by default): when the best fused score is below it, `ask` returns the standard refusal without calling the LLM. Add `eval <file> --abstain-sweep` that, for a few thresholds, reports the share of unanswerable questions refused and the share of answerable ones wrongly refused, so the threshold is picked from data. Refusing before the model call saves cost and removes a common source of invented answers.
+  Done check: fake-client tests show the client is never called when the floor refuses and is called as before when the floor is unset (answers and hits byte-identical to main); `python -m docqa eval evals/hard.jsonl --abstain-sweep` runs offline after ingesting `evals/fixture_corpus` with `DOCQA_EMBEDDER=hash DOCQA_RERANK=0` and prints one row per threshold; `pytest -q` and `python scripts/eval_gate.py` pass.
+  Score: 3+3+3+3 = 12
   Blocked by: none
