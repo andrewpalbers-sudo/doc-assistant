@@ -9,55 +9,180 @@ and shows the file and page each claim came from. If the documents don't say, it
 ```
 files -> load (keep page numbers) -> chunk (per page, overlapping) -> embed (bge-small, local)
       -> Chroma vector DB  +  BM25 keyword index
-question -> vector search + keyword search -> reciprocal rank fusion -> cross-encoder rerank
-         -> top 6 passages, numbered -> Claude answers with [n] citations -> citations checked
+question -> [optional: LLM rewrites a short question into 2-3 queries]
+         -> vector search + keyword search -> reciprocal rank fusion -> cross-encoder rerank
+         -> top 6 passages, numbered -> Claude answers with [n] citations
+         -> citations checked, numbers checked against the passages each sentence cites
 ```
 
 | Stage | Choice | Why |
 |---|---|---|
+| Loading | PDF, DOCX, HTML, Markdown, text; Word tables kept in place as one row per line, cells joined by ` \| ` | Every chunk keeps its page; table rows stay whole |
 | Chunking | ~220 words, 40-word overlap, never crosses a page, file name prepended | Every chunk cites exactly one page; overlap keeps headings with their content |
 | Embeddings | `BAAI/bge-small-en-v1.5` via fastembed (ONNX, CPU) | Free, local, strong for its size, no API key |
-| Vector DB | Chroma (persistent, cosine) | Simple, embedded, no server |
+| Vector DB | Chroma (persistent), exact cosine search, stable tie-breaks | Same input gives the same ranking every run, so eval changes are real |
 | Keyword search | BM25 | Catches exact terms (section numbers, product names) that embeddings blur |
 | Fusion | Reciprocal rank fusion | Combines rankings without comparing incompatible scores |
 | Reranker | `ms-marco-MiniLM-L-6-v2` cross-encoder | Reads question and passage together; fixes ordering mistakes |
+| Query rewriting | Off by default (`DOCQA_REWRITE=1`): questions of 6 words or fewer become 2-3 LLM-written queries fused with RRF | Vague questions miss the documents' own words |
 | Generation | Claude, sources numbered, must cite `[n]` | Every claim traceable; invented citations are flagged |
+| Numeric grounding | Every number in a sentence must appear in a passage that sentence cites (`$1,200` matches `1200`) | Wrong figures are the most damaging RAG error; this check is free and exact |
 | Refusal | Fixed sentence when sources lack the answer | Measurable, so it can be evaluated |
+| Access control | `Assistant.ask(question, allowed_docs=[...])` filters both retrievers before ranking | A disallowed passage never reaches the prompt or a citation |
 
 ## Results
 
-Eval set: 16 answerable questions plus 3 unanswerable ones over a 521-page mixed corpus
-(17 files: PDF, DOCX, HTML, Markdown, text; one outdated policy that contradicts the current one).
+Corpus: 521 pages in 17 files (PDF, DOCX, HTML, Markdown, text) for a fictional retailer, including an
+outdated 2023 return policy that contradicts the current one. Frozen copy: `evals/fixture_corpus/`.
 
-| Configuration | hit@6 | MRR |
-|---|---|---|
-| Toy hash embedder + BM25, no reranker (baseline) | 0.875 | 0.541 |
-| bge-small + BM25 + reranker | _run on your machine and fill in_ | |
+- `evals/sample.jsonl`: 16 answerable questions plus 3 unanswerable ones. The eval gate runs this.
+- `evals/hard.jsonl`: 16 answerable plus 4 unanswerable, aimed at weak spots (values inside Word
+  tables, old versus current policy, questions that don't use the document's words). Reported, not gated.
 
-## Setup (Windows, PowerShell)
+Retrieval, top 6 passages, hash embedder (a toy offline embedder) and no reranker:
+
+| Retrieval | sample hit@6 | sample MRR | hard hit@6 | hard MRR |
+|---|---|---|---|---|
+| vector only (hash embedder) | 0.812 | 0.677 | 0.750 | 0.497 |
+| keyword only (BM25) | 0.938 | 0.896 | 0.812 | 0.708 |
+| hybrid (RRF) | 0.938 | 0.815 | 0.812 | 0.661 |
+| bge-small + BM25 + reranker | _run on PC_ | | _run on PC_ | |
+
+With the toy embedder the vector side is weak, so BM25 carries the score and fusion costs some MRR. The
+real-embedding row needs the model download, so it is a PC job (`python -m docqa eval evals/sample.jsonl --ablate`
+after a normal ingest).
+
+## Try it offline (no API key, no model download)
+
+This runs anywhere, including a cloud sandbox that can't reach Hugging Face. It uses the hash embedder,
+no reranker and the frozen corpus. PowerShell users set the variables with `$env:DOCQA_EMBEDDER="hash"` and so on.
+
+```bash
+export DOCQA_EMBEDDER=hash DOCQA_RERANK=0 DOCQA_INDEX_DIR=data/index_hash
+python -m docqa ingest evals/fixture_corpus --reset
+python -m docqa docs
+python -m docqa search "refund policy" -k 3
+python -m docqa eval evals/sample.jsonl
+python -m docqa eval evals/sample.jsonl --ablate
+python -m docqa eval evals/hard.jsonl
+python scripts/eval_gate.py
+python -m docqa mcp
+pytest -q
+```
+
+`python -m docqa mcp` waits for MCP messages on stdin (see below); press Ctrl+D (Ctrl+Z, Enter on Windows) to quit.
+
+## Setup on your PC (Windows, PowerShell)
+
+These need the real embedding models (~200 MB, downloaded on first ingest from Hugging Face) or an
+Anthropic API key, so they are PC-only.
 
 ```powershell
+# PC-only: needs the model download or an API key
 git clone https://github.com/andrewpalbers-sudo/doc-assistant; cd doc-assistant
 py -3.12 -m venv .venv; .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 copy .env.example .env   # then paste your key from console.anthropic.com into .env
-python scripts/make_sample_corpus.py                       # builds the 521-page test corpus
-python -m docqa ingest data/sample_corpus                  # first run downloads ~200 MB of models
+python scripts/make_sample_corpus.py                       # builds the 521-page test corpus in data/sample_corpus
+python -m docqa ingest data/sample_corpus                  # first run downloads the models
 python -m docqa ask "What is our refund policy?"
 python -m docqa eval evals/sample.jsonl                    # retrieval metrics, free
 python -m docqa eval evals/sample.jsonl --answers          # answer metrics, uses the API (~$0.10)
+python -m docqa eval evals/sample.jsonl --answers --judge  # adds an LLM faithfulness grade per answer
 streamlit run app.py                                       # upload and ask in the browser
 ```
 
-Real documents: `python scripts/download_sec_10ks.py "Your Name you@email.com" AAPL NVDA COST`, then
-`python -m docqa ingest data/sec_10k`.
+Real documents (PC-only, needs the SEC website):
 
-## Tests
+```powershell
+# PC-only: downloads from SEC EDGAR
+python scripts/download_sec_10ks.py "Your Name you@example.com" AAPL NVDA COST
+python -m docqa ingest data/sec_10k
+```
 
-`pytest -q` runs offline (hash embedder, fake LLM), so it needs no key or downloads.
+### Upgrading an older index
+
+Doc ids changed in T1: they now come from the file name and its text, not the file bytes (PDF and DOCX
+files carry timestamps, so the old ids changed whenever a file was regenerated). An index built before
+that must be rebuilt once:
+
+```powershell
+# PC-only: rebuilds your real-embedding index
+python -m docqa ingest data/sample_corpus --reset
+```
+
+Re-ingesting a folder now parses every file before deciding to skip it, because the id comes from the
+text. Unchanged files are still skipped, but a large re-ingest takes as long as the parsing does.
+
+## Flags and settings
+
+| Command or setting | What it does |
+|---|---|
+| `ingest <folder> [--reset]` | Index every supported file under the folder; `--reset` deletes the index first |
+| `ask "<question>"` | Answer with citations; warns on invented citations, ungrounded answers and unsupported numbers |
+| `search "<query>" [-k N]` | Retrieval only, no API call (unless `DOCQA_REWRITE=1`) |
+| `eval <file>` | hit@6 and MRR over a JSONL eval set |
+| `eval <file> --answers` | Also generates answers: grounded share, keyword share, refusal rate on unanswerable questions, and `numbers` (share of answers with no unsupported figure) |
+| `eval <file> --answers --judge` | Second LLM call grades each answer SUPPORTED / PARTIAL / UNSUPPORTED against its cited passages; reports the share SUPPORTED |
+| `eval <file> --ablate` | Markdown table of vector-only, keyword-only and hybrid retrieval on the same index |
+| `eval <file> --out results.json` | Write the full results as JSON |
+| `docs` | List indexed documents with page counts |
+| `mcp` | MCP server on stdio |
+| `DOCQA_EMBEDDER` | `fastembed` (default, real model) or `hash` (offline toy embedder) |
+| `DOCQA_RERANK` | `1` (default) or `0` to skip the cross-encoder; always off with the hash embedder |
+| `DOCQA_REWRITE`, `DOCQA_REWRITE_MAX_WORDS` | Query rewriting on/off (default off) and the question length that triggers it (default 6) |
+| `DOCQA_INDEX_DIR` | Where the index lives (default `data/index`) |
+| `DOCQA_LLM_MODEL` | Claude model for answers, rewriting and judging |
+| `DOCQA_CHUNK_WORDS`, `DOCQA_OVERLAP_WORDS` | Chunk size and overlap (defaults 220 and 40) |
+
+Access control is in the Python API only for now: `Assistant.ask(question, allowed_docs=[...])` and
+`Assistant.search(...)` take file names or doc ids. A file name shared by two documents in different
+folders is refused; pass doc ids instead.
+
+## MCP server
+
+`python -m docqa mcp` speaks the Model Context Protocol (JSON-RPC 2.0, one message per line on stdio), so
+any MCP client can search the index with page citations. Tools:
+
+- `search_documents(query, k=6)`: passages best first, each with rank, file, page, text and score
+- `list_documents()`: every indexed file with its page count
+
+Bad input (empty query, `k` outside 1-20, wrong types) comes back as a tool error the client's model can
+fix, not a crash. To add it to an MCP client, point the client at the command, for example:
+
+```json
+{"mcpServers": {"docqa": {"command": "python", "args": ["-m", "docqa", "mcp"],
+  "env": {"DOCQA_INDEX_DIR": "C:/path/to/doc-assistant/data/index"}}}}
+```
+
+## Tests and the eval gate
+
+- `pytest -q` runs offline (hash embedder, fake LLM client), so it needs no key or downloads.
+- `python scripts/eval_gate.py` ingests the frozen corpus with the hash embedder, runs
+  `evals/sample.jsonl`, and fails if hit@6 or MRR drops below `evals/baseline.json`
+  (currently 0.938 / 0.815). Ranking is exact and repeatable, so one run is enough and any change is real.
+- `tests/test_readme.py` runs every command in the offline block above and checks that every other
+  command in this README is marked PC-only, so this file can't drift from the code.
+
+## How it is built: an overnight loop
+
+Most features since the first version were built by scheduled Claude agents, not typed by hand. The
+loop is called Forge, and its rules live in the
+[forge-lab](https://github.com/andrewpalbers-sudo/forge-lab) repo:
+
+1. `TASK.md` holds scored tasks, each with a Done check anyone can run offline.
+2. A Builder agent claims one task, builds it on a `loop/` branch, runs the tests, the eval gate and the
+   Done check, has a fresh reviewer agent check the diff, and opens a pull request.
+3. A Gatekeeper agent re-runs every check itself and squash-merges only what passes; anything touching
+   the gate, the eval data or the rules goes to Andrew.
+4. A Scout agent adds new tasks and turns repeated mistakes into lessons the next Builder reads first.
+
+`LOOP.md` holds this repo's checks for that loop; `PROGRESS.md` and `progress/` log every run.
 
 ## Known limits and next steps
 
 - Scanned PDFs have no text layer and need OCR (flagged at ingest).
-- Tables are read as text; numeric questions over large financial tables are the weakest case.
-- Next: an LLM-as-judge faithfulness check, query rewriting for vague questions, and per-document access control.
+- Numeric questions over large financial tables are still the weakest case.
+- The faithfulness judge and query rewriting have only been tested with a fake client here; their
+  real-API numbers are a PC job.
+- Next: expose `allowed_docs` in the CLI and MCP server, and fill in the real-embedding results row.
