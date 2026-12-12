@@ -5,9 +5,12 @@ Newest last. Each loop run reads the last 3 entries and the Lessons first.
 ## Lessons
 - Evals are exact since T1: any score change is real. Check new test names for collisions with existing ones (a duplicate name silently hides the older test).
 - The cloud can't download Hugging Face models. Use `DOCQA_EMBEDDER=hash` and `DOCQA_RERANK=0`; real-embedding results are a PC job.
-- Build PRs never edit TASK.md or PROGRESS.md; the run entry goes in one new file, `progress/<date>-<ID>.md` (Gatekeeper rejected #3 and #4 for this).
 - Before writing the Done-check test, run it against the old code; if it already passes, find the real gap and test that too (T4, Gatekeeper note on #4).
 - A chunking, overlap or truncation rule that treats one structure specially must handle every paragraph in the chunk, not only the last (Gatekeeper rejection of #4).
+- To prove "unchanged when off", leave the old path untouched, branch around it, and diff exact hit tuples against main (T3, T8).
+- Test any check over answer text on numbered and bulleted lists and compact machine-formatted text, not only prose (T9; forge-lab F1, F4).
+- Reject ambiguous or mistyped input as an error instead of guessing: a file name shared by several documents, a non-string tool name, duplicate ids (T5, T7; forge-lab F4).
+- Before building on a score, read the code that makes it: fused RRF scores encode only ranks, so a threshold on them measures retriever agreement, not relevance (Gatekeeper rejection of scout #13).
 
 ## 2026-12-08 - SETUP - DONE
 Repo created from the Dec 7 build. pytest 8/8. Added the eval gate (frozen corpus, median of 3, floor hit@k 0.75 / mrr 0.54), LOOP.md, TASK.md, CI.
@@ -24,6 +27,17 @@ PR: #2 | Cycles: 4 | Checks: pytest 30/30, eval hit@k 0.938 / mrr 0.815, done-ch
 Friction: the first verdict parser matched verdict words anywhere, so "VERDICT: NOT SUPPORTED" scored as SUPPORTED; the reviewer caught it. The add_repo tool was not in this session, but the repo was already cloned and pushing worked. The judge has never been run against the real API (no key in the cloud).
 Lesson: when parsing LLM output into a metric, require the exact format and treat everything else as invalid, so a parse error can only lower the score; test with negations ("NOT X").
 
+## 2026-12-09 - T3 - DONE
+PR: #3 | Cycles: 2 | Checks: pytest 41/41, eval hit@k 0.938 / mrr 0.815, done-check pass (fake-client tests show fusion of rewrites; flag-off hits byte-identical to main over 150 hit lines) | Reviewer: APPROVED
+Friction: add_repo was again not in the session, but the repo was already cloned and pushing worked. The rewrite has never been run against the real API, and its effect on real-embedding quality is a PC job. With the flag on, an API error fails the search, and `search` costs API calls for short questions.
+Lesson: to prove "unchanged when off", leave the old function untouched, branch around it, and diff a dump of exact hit tuples against main before and after.
+
+## 2026-12-10 - T3 - FIX
+PR: #3 | Cycles: 1 | Checks: pytest 41/41, eval hit@k 0.938 / mrr 0.815 with the gate unchanged from main, forge_check pass | Reviewer: APPROVED
+Fixed Gatekeeper round 1 by taking its second option: dropped the `rewrite=False` edit to the protected `scripts/eval_gate.py` (rewrite is already off unless DOCQA_REWRITE=1), reverted TASK.md and PROGRESS.md, moved bookkeeping here, merged main.
+Friction: the PR still carries the `needs-andrew` label, which only Andrew can clear before the Gatekeeper looks again. If DOCQA_REWRITE=1 is set in the shell, the unpinned gate would try LLM calls; pinning it is Andrew's call on main.
+Lesson: a PR must not touch a protected path even for a one-word safety pin; put the safety in the code's default and note the pin for Andrew instead.
+
 ## 2026-12-10 - T4 - DONE
 PR: #4 | Cycles: 5 | Checks: pytest 34/34, eval hit@k 0.938 / mrr 0.815 (unchanged), done-check pass (3x3 table rows are lines in one chunk; `test_docx_table_keeps_document_order` covers "kept on their page"; merged cells, long tables) | Reviewer: APPROVED, then APPROVED again after fixing its findings
 Friction: T3 was skipped because it already has an open PR (#3). The add_repo tool was not in this session, but the repo was already cloned and pushing worked. The Done-check test also passes on the old code, because the old loader already used ' | ' per row; the real bug was that tables were moved to the end of the document (wrong page). The first reviewer caught the chunk overlap splicing table rows into one line.
@@ -34,3 +48,51 @@ PR: #4 | Cycles: 2 | Checks: pytest 36/36, eval hit@k 0.938 / mrr 0.815 (unchang
 Fixed Gatekeeper round 1: reverted TASK.md and PROGRESS.md (bookkeeping moved here); `_overlap_tail` now walks every paragraph of the chunk line by line from the end, keeping ` | ` rows whole on their own lines and trimming only prose by words (prose-only tails byte-identical to before; reviewer checked 3000 random cases); a tail-only flag replaces the old final-flush condition, so a whole row longer than the overlap no longer emits a duplicate tail-only chunk.
 Friction: add_repo was again missing; forge-lab was cloned read-only over public HTTPS (gh api refuses it in this session), so forge_check ran from that clone. Reviewer note (non-blocking): a prose line containing ' | ' is carried whole rather than word-trimmed; no fixture text has one.
 Lesson: an overlap or truncation rule that treats one structure specially must look at every paragraph in the chunk, not only the last one.
+
+## 2026-12-10 - T9 - DONE
+PR: #7 | Cycles: 4 | Checks: pytest 47/47, eval hit@k 0.938 / mrr 0.815 (unchanged), done-check pass (supported figure, absent figure, "$1,200" vs "1200", refusal, sentence citing several passages; the 10 new answer-level tests fail on the old code), forge_check pass | Reviewer: NOT APPROVED, then APPROVED after fixes
+New `docqa/grounding.py`: numbers are compared by value per sentence against only the passages that sentence validly cites; `Answer.unsupported_numbers`, an `ask` warning, and a `numbers` share (non-refusal answers with no unsupported number) in `eval --answers`. Uncited sentences count their numbers as unsupported, matching the prompt's one-citation-per-fact rule.
+Friction: open PR #3 (T3) already has a FIXED reply to its only verdict and no conflict, so it was left for the Gatekeeper. The reviewer caught numbered-list markers ("1.", "2.") being flagged as unsupported figures; fixed by stripping list markers and not splitting sentences before a lowercase letter (e.g./i.e.). Known limits, documented in the module: numbers written as words, scaled forms ("$1.2 million"), signs, and "[1, 2]" citation lists.
+Lesson: any check over LLM answer text must be tested on list-formatted answers (numbered and bulleted), not only on prose.
+
+## 2026-12-10 - T7 - DONE
+PR: #8 | Cycles: 5 | Checks: pytest 55/55, eval hit@k 0.938 / mrr 0.815 (unchanged), done-check pass (initialize, tools/list schemas, search returns Lease_Terms.pdf page 2 and page 3, 10 invalid inputs as isError results, protocol errors, stdio loop, CLI), forge_check pass | Reviewer: NOT APPROVED, then APPROVED after fixes
+New `docqa/mcp_server.py`: newline-delimited JSON-RPC 2.0 over stdio with no SDK and no new dependency; `python -m docqa mcp`. Tool-input errors return isError results so the client's model can retry; protocol errors return JSON-RPC errors; nothing ends the loop.
+Friction: second task of the run (T9 was first, PR #7); T7, T8 and T10 tied at 11, so the first listed was taken. `serve(stdin=sys.stdin)` bound stdin at import, which the CLI test caught. The reviewer crashed the server with a non-string tool name (unhashable dict lookup outside the try); fixed, and `serve` now catches every per-line failure, including RecursionError from deeply nested JSON. Only tested against the handler and a real stdio pipe, not yet with a real MCP client (Claude Desktop); that is a PC check.
+Lesson: a server loop must catch every exception per message, and validate the type of each field before using it as a dict key.
+
+## 2026-12-10 - T7 - FIX
+PR: #8 | Cycles: 1 | Checks: pytest 77/77, eval hit@k 0.938 / mrr 0.815 (unchanged), forge_check pass | Reviewer: not re-run (merge only, no new logic)
+Merged main into the branch (Builder step 2b: GitHub showed the PR as conflicting, no Gatekeeper verdict yet). Conflicts were two independent additions in `docqa/cli.py` (docstring lines for `mcp` and DOCQA_REWRITE) and `tests/test_pipeline.py` (T7 MCP tests next to T4/T9 tests); kept both, no duplicate test names.
+Friction: since T3 merged, `search_documents` goes through `Assistant.search`, so with DOCQA_REWRITE=1 an MCP search makes LLM calls and an API failure returns MCP internal error -32603. Off by default.
+Lesson: none
+
+## 2026-12-10 - T8 - DONE
+PR: #9 | Cycles: 4 | Checks: pytest 40/40, eval hit@k 0.938 / mrr 0.815 (unchanged), done-check pass (synthetic corpus: an exact form code only BM25 finds, an all-stopword question only the vector side finds, three different rows; plain `eval` and `search` output byte-identical to main via cmp), forge_check pass | Reviewer: APPROVED (first pass; two style nits applied after)
+`retrieve(..., mode=)` with "vector" / "keyword" / "hybrid" (default, code path untouched); `eval --ablate` prints a Markdown table; `--ablate --answers` is refused (retrieval only, no API cost).
+Friction: daytime run fired manually; PRs #7 and #8 from the previous run are waiting for the Gatekeeper, and #8's CI was still running. T5 is unscored (pre-dates the Score format), so it was skipped in favour of 11-point tasks. On the fixture corpus with the hash embedder, keyword-only MRR (0.896) beats hybrid (0.815): the toy embedder drags fusion down; real-embedding numbers are a PC job.
+Lesson: when a test must show configurations differ, check every pair of rows, not just that one beats another (the first synthetic corpus gave identical vector and keyword rows).
+
+## 2026-12-10 - T10 - DONE
+PR: #11 | Cycles: 3 | Checks: pytest 39/39, eval hit@k 0.938 / mrr 0.815 (gate unchanged), done-check pass (20 items, 4 unanswerable; every answerable item names one fixture file, a real page, and keywords found verbatim on that page as loaded by docqa.loaders; `eval evals/hard.jsonl` runs offline), forge_check pass | Reviewer: APPROVED (first pass; reworded "last quarter" to "Q3 2026" after its note)
+New `evals/hard.jsonl`, reported, not gated: 3 Word-table values (Handbook p9), 3 old-vs-current return-policy questions (two quote the 2023 figures but expect the 2026 policy, one asks for the 2023 edition on purpose), 10 paraphrased questions, 4 near-miss unanswerables (checked by regex that the corpus has no answer). Hash-embedder baseline: hit@6 0.812, MRR 0.661 (MISS on "monogrammed", "expanding into", "save up vacation").
+Friction: second unit of a manually fired daytime run (T8 was first, PR #9). Most fixture text is filler, so facts were found by filtering the filler sentences out first.
+Lesson: for an eval set, check that unanswerable questions really have no answer by searching the corpus, not by memory.
+
+## 2026-12-10 - T10 - FIX
+PR: #11 | Cycles: 1 | Checks: pytest 80/80, eval hit@k 0.938 / mrr 0.815 (unchanged), `eval evals/hard.jsonl` runs offline, forge_check pass | Reviewer: not re-run (merge only, no new logic)
+Merged main into the branch (Builder step 2b: GitHub showed the PR as conflicting after #8 (T7) merged). The only conflict was two test blocks appended at the end of `tests/test_pipeline.py`; kept both, no duplicate test or helper names.
+Friction: skipped #9 (T8, CONFLICT verdict) on purpose: it duplicates #10, which already merges cleanly and passed review; reviving #9 would leave two competing T8 PRs. If the Gatekeeper prefers #9, the next run can still merge main into it.
+Lesson: none
+
+## 2026-12-11 - T5 - DONE
+PR: #12 | Cycles: 4 | Checks: pytest 96/96, eval hit@k 0.938 / mrr 0.815 (unchanged), done-check pass (a fake client that cites every source it is shown never cites a disallowed document; 11 new tests, all failing on the old code), forge_check pass | Reviewer: NOT APPROVED, then APPROVED after fix
+`allowed_docs` (file names or doc ids) on `Assistant.ask`, `Assistant.search`, `retrieve` and `retrieve_multi`; filtering happens inside `vector_search` and `keyword_search` before the top candidates are taken, so allowed passages refill the slots and nothing disallowed reaches fusion, the reranker, the prompt or a citation. None = no filter (byte-identical); empty or unknown = nothing (no LLM call); a bare string is a TypeError; a file name shared by several documents is a ValueError (pass doc ids).
+Friction: T5 had no Score line, so earlier runs skipped it; with every scored task in both repos merged and no open PRs, it was the only unblocked task, so I built it rather than end with NO READY TASK (it also unblocks T6). The Scout should score it. The reviewer found that matching by base name let a same-named file in another folder through (ingest recurses into folders). BM25 term statistics still come from the whole index, so an allowed chunk's score is unchanged by the filter (tested); CLI and MCP don't expose `allowed_docs` yet.
+Lesson: an access filter keyed on a display name must refuse names that map to more than one document; test it with two same-named files in different folders.
+
+## 2026-12-12 - T6 - DONE
+PR: #14 | Cycles: 3 | Checks: pytest 105/105, eval hit@k 0.938 / mrr 0.815 (unchanged), done-check pass (new tests/test_readme.py runs every command in the README's offline block with the hash embedder and fails on any command not marked PC-only; it fails on the old README), forge_check pass | Reviewer: APPROVED (four non-blocking nits; three fixed)
+README rewritten: pipeline table with rewriting, numeric grounding and access control; results table from real offline runs (sample and hard sets, vector/BM25/hybrid ablation) with the real-embedding row marked run on PC; offline quick-start block; PC-only setup blocks; flags and settings table; MCP server and client config; eval gate; the Forge loop; upgrade note (rebuild old indexes with --reset after the T1 doc-id change; re-ingest parses each file before skipping).
+Friction: T6 had no Score line, like T5 before it. Every scored task in both repos is merged and no loop PR is open or sent back, so T6 was the only unblocked task; I built it rather than end with NO READY TASK. The Scout should score unscored tasks. Both repos' TASK.md queues are now empty on main; the open scout PRs (#13 in each repo) hold the next tasks. The README's old results row (0.875 / 0.541) was from before T1 and was stale.
+Lesson: make a docs task's Done check a test (run the README's offline commands, require a PC-only marker on the rest) so the docs can't drift from the code.
