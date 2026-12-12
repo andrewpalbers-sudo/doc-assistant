@@ -122,7 +122,8 @@ def _run(cmd: str, env: dict[str, str]) -> subprocess.CompletedProcess:
 
 def test_offline_block_runs(tmp_path):
     cmds = _offline_block(_blocks(README.read_text(encoding="utf-8")))
-    env = dict(os.environ)
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    env["DOCQA_REWRITE"] = "0"  # the offline block must never reach the API
     outputs = {}
     for cmd in cmds:
         if cmd.startswith("export "):

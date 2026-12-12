@@ -48,9 +48,9 @@ Retrieval, top 6 passages, hash embedder (a toy offline embedder) and no reranke
 | hybrid (RRF) | 0.938 | 0.815 | 0.812 | 0.661 |
 | bge-small + BM25 + reranker | _run on PC_ | | _run on PC_ | |
 
-With the toy embedder the vector side is weak, so BM25 carries the score and fusion costs some MRR. The
-real-embedding row needs the model download, so it is a PC job (`python -m docqa eval evals/sample.jsonl --ablate`
-after a normal ingest).
+With the toy embedder the vector side is weak, so BM25 carries the score and fusion costs some MRR. Only the
+real-embedding row needs the model download, so it is filled in on a PC (`python -m docqa eval evals/sample.jsonl --ablate`
+after a normal, non-hash ingest).
 
 ## Try it offline (no API key, no model download)
 
@@ -129,6 +129,7 @@ text. Unchanged files are still skipped, but a large re-ingest takes as long as 
 | `docs` | List indexed documents with page counts |
 | `mcp` | MCP server on stdio |
 | `DOCQA_EMBEDDER` | `fastembed` (default, real model) or `hash` (offline toy embedder) |
+| `DOCQA_EMBED_MODEL`, `DOCQA_RERANK_MODEL` | Which fastembed embedding and cross-encoder models to use (defaults above) |
 | `DOCQA_RERANK` | `1` (default) or `0` to skip the cross-encoder; always off with the hash embedder |
 | `DOCQA_REWRITE`, `DOCQA_REWRITE_MAX_WORDS` | Query rewriting on/off (default off) and the question length that triggers it (default 6) |
 | `DOCQA_INDEX_DIR` | Where the index lives (default `data/index`) |
