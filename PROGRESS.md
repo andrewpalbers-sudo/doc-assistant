@@ -26,17 +26,6 @@ PR: #2 | Cycles: 4 | Checks: pytest 30/30, eval hit@k 0.938 / mrr 0.815, done-ch
 Friction: the first verdict parser matched verdict words anywhere, so "VERDICT: NOT SUPPORTED" scored as SUPPORTED; the reviewer caught it. The add_repo tool was not in this session, but the repo was already cloned and pushing worked. The judge has never been run against the real API (no key in the cloud).
 Lesson: when parsing LLM output into a metric, require the exact format and treat everything else as invalid, so a parse error can only lower the score; test with negations ("NOT X").
 
-## 2026-12-10 - T4 - DONE
-PR: #4 | Cycles: 5 | Checks: pytest 34/34, eval hit@k 0.938 / mrr 0.815 (unchanged), done-check pass (3x3 table rows are lines in one chunk; `test_docx_table_keeps_document_order` covers "kept on their page"; merged cells, long tables) | Reviewer: APPROVED, then APPROVED again after fixing its findings
-Friction: T3 was skipped because it already has an open PR (#3). The add_repo tool was not in this session, but the repo was already cloned and pushing worked. The Done-check test also passes on the old code, because the old loader already used ' | ' per row; the real bug was that tables were moved to the end of the document (wrong page). The first reviewer caught the chunk overlap splicing table rows into one line.
-Lesson: before writing the Done-check test, run it against the old code; if it already passes, find the actual gap and test that too.
-
-## 2026-12-10 - T4 - FIX
-PR: #4 | Cycles: 2 | Checks: pytest 36/36, eval hit@k 0.938 / mrr 0.815 (unchanged), new flatten test fails on the old code and passes now, forge_check pass | Reviewer: APPROVED
-Fixed Gatekeeper round 1: reverted TASK.md and PROGRESS.md (bookkeeping moved here); `_overlap_tail` now walks every paragraph of the chunk line by line from the end, keeping ` | ` rows whole on their own lines and trimming only prose by words (prose-only tails byte-identical to before; reviewer checked 3000 random cases); a tail-only flag replaces the old final-flush condition, so a whole row longer than the overlap no longer emits a duplicate tail-only chunk.
-Friction: add_repo was again missing; forge-lab was cloned read-only over public HTTPS (gh api refuses it in this session), so forge_check ran from that clone. Reviewer note (non-blocking): a prose line containing ' | ' is carried whole rather than word-trimmed; no fixture text has one.
-Lesson: an overlap or truncation rule that treats one structure specially must look at every paragraph in the chunk, not only the last one.
-
 ## 2026-12-09 - T3 - DONE
 PR: #3 | Cycles: 2 | Checks: pytest 41/41, eval hit@k 0.938 / mrr 0.815, done-check pass (fake-client tests show fusion of rewrites; flag-off hits byte-identical to main over 150 hit lines) | Reviewer: APPROVED
 Friction: add_repo was again not in the session, but the repo was already cloned and pushing worked. The rewrite has never been run against the real API, and its effect on real-embedding quality is a PC job. With the flag on, an API error fails the search, and `search` costs API calls for short questions.
@@ -47,6 +36,17 @@ PR: #3 | Cycles: 1 | Checks: pytest 41/41, eval hit@k 0.938 / mrr 0.815 with the
 Fixed Gatekeeper round 1 by taking its second option: dropped the `rewrite=False` edit to the protected `scripts/eval_gate.py` (rewrite is already off unless DOCQA_REWRITE=1), reverted TASK.md and PROGRESS.md, moved bookkeeping here, merged main.
 Friction: the PR still carries the `needs-andrew` label, which only Andrew can clear before the Gatekeeper looks again. If DOCQA_REWRITE=1 is set in the shell, the unpinned gate would try LLM calls; pinning it is Andrew's call on main.
 Lesson: a PR must not touch a protected path even for a one-word safety pin; put the safety in the code's default and note the pin for Andrew instead.
+
+## 2026-12-10 - T4 - DONE
+PR: #4 | Cycles: 5 | Checks: pytest 34/34, eval hit@k 0.938 / mrr 0.815 (unchanged), done-check pass (3x3 table rows are lines in one chunk; `test_docx_table_keeps_document_order` covers "kept on their page"; merged cells, long tables) | Reviewer: APPROVED, then APPROVED again after fixing its findings
+Friction: T3 was skipped because it already has an open PR (#3). The add_repo tool was not in this session, but the repo was already cloned and pushing worked. The Done-check test also passes on the old code, because the old loader already used ' | ' per row; the real bug was that tables were moved to the end of the document (wrong page). The first reviewer caught the chunk overlap splicing table rows into one line.
+Lesson: before writing the Done-check test, run it against the old code; if it already passes, find the actual gap and test that too.
+
+## 2026-12-10 - T4 - FIX
+PR: #4 | Cycles: 2 | Checks: pytest 36/36, eval hit@k 0.938 / mrr 0.815 (unchanged), new flatten test fails on the old code and passes now, forge_check pass | Reviewer: APPROVED
+Fixed Gatekeeper round 1: reverted TASK.md and PROGRESS.md (bookkeeping moved here); `_overlap_tail` now walks every paragraph of the chunk line by line from the end, keeping ` | ` rows whole on their own lines and trimming only prose by words (prose-only tails byte-identical to before; reviewer checked 3000 random cases); a tail-only flag replaces the old final-flush condition, so a whole row longer than the overlap no longer emits a duplicate tail-only chunk.
+Friction: add_repo was again missing; forge-lab was cloned read-only over public HTTPS (gh api refuses it in this session), so forge_check ran from that clone. Reviewer note (non-blocking): a prose line containing ' | ' is carried whole rather than word-trimmed; no fixture text has one.
+Lesson: an overlap or truncation rule that treats one structure specially must look at every paragraph in the chunk, not only the last one.
 
 ## 2026-12-10 - T9 - DONE
 PR: #7 | Cycles: 4 | Checks: pytest 47/47, eval hit@k 0.938 / mrr 0.815 (unchanged), done-check pass (supported figure, absent figure, "$1,200" vs "1200", refusal, sentence citing several passages; the 10 new answer-level tests fail on the old code), forge_check pass | Reviewer: NOT APPROVED, then APPROVED after fixes

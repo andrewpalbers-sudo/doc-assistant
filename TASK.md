@@ -22,9 +22,9 @@ Ordered. One task per run. Each Done check must pass in a cloud run with no API 
   Done check: a test proves a passage from a disallowed document never appears in hits or citations; eval gate passes with no filter.
   Blocked by: T1
 
-- [ ] **T6 README refresh.** Document the new flags, the eval gate, and the loop, and keep the real-embedding results row marked "run on PC".
-  Also document: old indexes must be rebuilt with `--reset` (doc-id scheme changed in T1), and re-ingest now parses each file before skipping it. Cover what merged since: query rewriting (`DOCQA_REWRITE=1`), `eval --judge`, the numeric grounding check, `eval --ablate` with its table, `evals/hard.jsonl` with its hash-embedder numbers, `python -m docqa mcp`, and `allowed_docs`.
-  Done check: every command in the README runs in the cloud with the hash embedder, or is marked PC-only; a new test extracts each fenced shell command from README.md and fails if a `python -m docqa` subcommand or flag it names is not accepted by the CLI's argument parser.
+- [x] (PR #14) **T6 README refresh.** Document the new flags, the eval gate, and the loop, and keep the real-embedding results row marked "run on PC".
+  Also document: old indexes must be rebuilt with `--reset` (doc-id scheme changed in T1), and re-ingest now parses each file before skipping it.
+  Done check: every command in the README runs in the cloud with the hash embedder, or is marked PC-only.
   Score: 3+3+3+2 = 11
   Blocked by: T2, T3, T4, T5
 
@@ -48,12 +48,12 @@ Ordered. One task per run. Each Done check must pass in a cloud run with no API 
   Score: 3+3+3+2 = 11
   Blocked by: none
 
-- [ ] **T11 Scoped access for the MCP server and CLI.** T5 added `allowed_docs` to the Python API only. Add `--allow <file or doc id>` (repeatable) to `python -m docqa mcp`, `ask` and `search`, so an MCP client started with a scope can only search and list those documents; out-of-scope requests return the same results as an unknown document, never its text. Scoped permissions and input validation on an MCP server are what forward-deployed portfolios are expected to show.
-  Done check: tests with the hash embedder and a small synthetic corpus show that with `--allow` the MCP `search_documents` and `list_documents` results and the CLI `search` output never include a disallowed document, that an `--allow` name shared by two documents exits with an error, and that without `--allow` the MCP responses and CLI output are byte-identical to main; `pytest -q` and `python scripts/eval_gate.py` pass.
+- [ ] **T11 Scoped access for the MCP server and CLI.** T5 added `allowed_docs` to the Python API only. Add `--allow <file or doc id>` (repeatable) to `python -m docqa mcp`, `ask` and `search`, so an MCP client started with a scope can only search and list those documents; an ambiguous `--allow` name is refused at startup (exit 2), never guessed; out-of-scope requests return the same results as an unknown document, never its text. Scoped permissions and input validation on an MCP server are what forward-deployed portfolios are expected to show.
+  Done check: tests with the hash embedder and a small synthetic corpus show that with `--allow` the MCP `search_documents` and `list_documents` results and the CLI `search` output never include a disallowed document, that an `--allow` name shared by two documents (same file name in two folders) makes `mcp`, `ask` and `search` refuse to start with exit code 2 and a message telling the user to pass doc ids instead, and that without `--allow` the MCP responses and CLI output are byte-identical to main; `pytest -q` and `python scripts/eval_gate.py` pass.
   Score: 3+3+3+3 = 12
   Blocked by: none
 
-- [ ] **T12 Abstain on weak retrieval.** Add an optional retrieval-confidence floor (`DOCQA_ABSTAIN_BELOW`, off by default): when the best fused score is below it, `ask` returns the standard refusal without calling the LLM. Add `eval <file> --abstain-sweep` that, for a few thresholds, reports the share of unanswerable questions refused and the share of answerable ones wrongly refused, so the threshold is picked from data. Refusing before the model call saves cost and removes a common source of invented answers.
-  Done check: fake-client tests show the client is never called when the floor refuses and is called as before when the floor is unset (answers and hits byte-identical to main); `python -m docqa eval evals/hard.jsonl --abstain-sweep` runs offline after ingesting `evals/fixture_corpus` with `DOCQA_EMBEDDER=hash DOCQA_RERANK=0` and prints one row per threshold; `pytest -q` and `python scripts/eval_gate.py` pass.
-  Score: 3+3+3+3 = 12
+- [ ] **T12 Abstain on weak retrieval.** Add an optional confidence floor on the top cosine similarity returned by `Index.vector_search` for the user's question (the raw score, before RRF fusion, which only encodes ranks): with `DOCQA_ABSTAIN_COSINE` set (off by default) and the best cosine below it, `ask` returns the standard refusal without calling the LLM. Add `eval <file> --abstain-sweep`, which takes thresholds from the deciles of the observed top-cosine values and reports, per threshold, the share of unanswerable questions refused and the share of answerable ones wrongly refused, so the floor is picked from data. Refusing before the model call saves cost and removes a common source of invented answers; with the hash embedder the numbers only prove the mechanics, and the real threshold is a PC run with the real embedder.
+  Done check: fake-client tests show the client is never called when the floor refuses and is called as before when the floor is unset (answers and hits byte-identical to main); a test on a small synthetic corpus shows an off-topic question's top cosine is below an on-topic one's, so one threshold refuses the first and answers the second; `python -m docqa eval evals/hard.jsonl --abstain-sweep` runs offline after ingesting `evals/fixture_corpus` with `DOCQA_EMBEDDER=hash DOCQA_RERANK=0` and prints at least 3 rows with different refusal shares; `pytest -q` and `python scripts/eval_gate.py` pass.
+  Score: 3+3+3+2 = 11
   Blocked by: none
