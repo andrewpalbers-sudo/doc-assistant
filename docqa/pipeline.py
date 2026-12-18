@@ -36,11 +36,16 @@ class Assistant:
         for path in iter_files(Path(root)):
             try:
                 pages = load_file(path)  # ids come from the text, so load before the skip check
+                legacy = bool(pages) and pages[0].doc_id in known and not self.index.paths_for(pages[0].doc_id)
                 if pages and pages[0].doc_id in known:
                     stats["skipped"] += 1
+                    self._replace_source(path, pages[0].doc_id, legacy, known, log)
                     continue
                 chunks = [c for p in pages for c in chunk_page(p, self.s.chunk_words, self.s.overlap_words)]
                 added = self.index.add(chunks)
+                if pages:
+                    known.add(pages[0].doc_id)
+                    self._replace_source(path, pages[0].doc_id, False, known, log)
                 stats["files"] += 1
                 stats["pages"] += len(pages)
                 stats["chunks"] += added
@@ -51,6 +56,22 @@ class Assistant:
                 stats["failed"] += 1
                 log(f"  ! failed {path.name}: {e}")
         return stats
+
+    def _replace_source(self, path: Path, doc_id: str, legacy: bool, known: set[str], log) -> None:
+        """Record that `path` now holds `doc_id`, and drop the text it held before if no other path has it.
+
+        A document from an index built before paths were recorded (`legacy`) is never given a path,
+        so it can never be removed by an edit; `--reset` rebuilds such an index.
+        """
+        src = str(path.resolve())
+        old = self.index.sources.get(src)
+        if old is not None and old != doc_id and not self.index.paths_for(old) - {src}:
+            removed = self.index.remove_doc(old)
+            known.discard(old)
+            if removed:
+                log(f"  - {path.name}: removed {removed} chunks of its earlier version")
+        if old != doc_id or legacy:
+            self.index.set_source(src, None if legacy else doc_id)
 
     def search(self, question: str, top_k: int | None = None, client=None, mode: str = "hybrid",
                allowed_docs: Collection[str] | None = None):

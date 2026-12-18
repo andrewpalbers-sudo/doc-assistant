@@ -114,6 +114,11 @@ python -m docqa ingest data/sample_corpus --reset
 Re-ingesting a folder now parses every file before deciding to skip it, because the id comes from the
 text. Unchanged files are still skipped, but a large re-ingest takes as long as the parsing does.
 
+An edited file replaces its earlier version: the index records which file path holds each document
+(`sources.json`), and when a path's text changes, the old chunks are removed once no other recorded path
+still has that text. Indexes built before paths were recorded keep their old versions until `--reset`.
+Deleting a file does not remove its chunks.
+
 ## Flags and settings
 
 | Command or setting | What it does |

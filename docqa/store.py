@@ -4,10 +4,13 @@ Files under the index directory:
   chroma/        vectors + metadata (the vector database)
   chunks.jsonl   every chunk, the source of truth for BM25 and for citations
   meta.json      which embedder built the index (mixing embedders silently breaks search)
+  sources.json   resolved file path -> doc id of the text last ingested from it, so an edited
+                 file's old version can be removed (indexes built before this file have none)
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Collection
 from pathlib import Path
@@ -43,6 +46,7 @@ class Index:
         self.col = self.client.get_or_create_collection("chunks", metadata={"hnsw:space": "cosine"})
         self.chunks: dict[str, Chunk] = {}
         self._load_chunks()
+        self.sources: dict[str, str] = self._load_sources()
         self._bm25 = None
         self._matrix = None  # exact-search cache: (chunk ids, unit-normalized embeddings)
 
@@ -70,6 +74,35 @@ class Index:
             for line in path.read_text(encoding="utf-8").splitlines():
                 c = Chunk(**json.loads(line))
                 self.chunks[c.chunk_id] = c
+
+    def _load_sources(self) -> dict[str, str]:
+        path = self.dir / "sources.json"
+        if not path.exists():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as e:
+            raise RuntimeError(f"{path} is not valid JSON ({e}); re-run ingest with --reset.") from e
+        if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
+            raise RuntimeError(f"{path} must map file paths to doc ids; re-run ingest with --reset.")
+        return data
+
+    def _write_atomic(self, name: str, text: str) -> None:
+        tmp = self.dir / f"{name}.tmp"
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, self.dir / name)
+
+    def paths_for(self, doc_id: str) -> set[str]:
+        """Every recorded file path whose current text is this document."""
+        return {p for p, d in self.sources.items() if d == doc_id}
+
+    def set_source(self, path: str, doc_id: str | None) -> None:
+        """Record that `path` now holds `doc_id`; None forgets the path."""
+        if doc_id is None:
+            self.sources.pop(path, None)
+        else:
+            self.sources[path] = doc_id
+        self._write_atomic("sources.json", json.dumps(self.sources, indent=0, sort_keys=True))
 
     def doc_ids(self) -> set[str]:
         return {c.doc_id for c in self.chunks.values()}
@@ -118,6 +151,20 @@ class Index:
         self._bm25 = None
         self._matrix = None
         return len(new)
+
+    def remove_doc(self, doc_id: str) -> int:
+        """Delete every chunk of one document from the vector and keyword indexes; returns the count."""
+        gone = [cid for cid, c in self.chunks.items() if c.doc_id == doc_id]
+        if not gone:
+            return 0
+        self.col.delete(ids=gone)
+        for cid in gone:
+            del self.chunks[cid]
+        lines = (json.dumps(c.to_dict(), ensure_ascii=False) + "\n" for c in self.chunks.values())
+        self._write_atomic("chunks.jsonl", "".join(lines))
+        self._bm25 = None
+        self._matrix = None
+        return len(gone)
 
     # ---------- reads ----------
     def vector_search(self, query: str, n: int, only: set[str] | None = None) -> list[tuple[str, float]]:
