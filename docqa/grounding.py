@@ -16,16 +16,19 @@ from __future__ import annotations
 import re
 from decimal import Decimal, InvalidOperation
 
-_CITE_RE = re.compile(r"\[(\d+(?:[ \t]*,[ \t]*\d+)*)\]")  # "[3]" or a group "[1, 2]"
+# "[3]" (unchanged), or a group of positive integers "[1, 2]"; "[1,000]" is a number, not a group
+_CITE_RE = re.compile(r"\[(\d+|[1-9]\d*(?:[ \t]*,[ \t]*[1-9]\d*)+)\]")
 
 
 def cited_numbers(text: str) -> list[int]:
     """Every number in the citation markers of `text`, in order: "[1, 2] ... [4]" gives [1, 2, 4].
 
     A marker is a bracket holding only integers separated by commas (spaces allowed around them);
-    "[2026 edition]", "[1.5]", "[]" and "[1,]" are not markers.
+    "[2026 edition]", "[1.5]", "[]", "[1,]" and "[1,000]" are not markers.
     """
     return [int(n) for group in _CITE_RE.findall(text) for n in group.split(",")]
+
+
 _NUM_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?![a-z])|\n+")  # "e.g. the 5th" stays one sentence
 _LIST_MARKER_RE = re.compile(r"^[ \t]*(?:\d+[.)]|[-*\u2022])[ \t]+", re.MULTILINE)

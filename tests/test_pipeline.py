@@ -1025,3 +1025,9 @@ def test_grouped_citation_after_period_belongs_to_sentence():
     assert split_sentences("The fee is $40. [1, 2]") == ["The fee is $40. [1, 2]"]
     ans = _ask("The fee is $40. [1, 2]", "There is a fee.", "The fee is $40.")
     assert ans.unsupported_numbers == [] and ans.grounded
+
+
+def test_grouped_citation_needs_positive_integers():
+    assert parse_citations("It costs [1,000] [0, 1].", _hits("Fee.", "Other.")) == ([], [])
+    ans = _ask("It costs 1,000 dollars [1,000] [1].", "It costs 1,000 dollars.")
+    assert ans.unsupported_numbers == [] and [c.n for c in ans.citations] == [1]
