@@ -64,11 +64,25 @@ after a normal ingest, once with `DOCQA_RERANK=0` and once with `DOCQA_RERANK=1`
 the reranker runs inside every row of the ablation table, so only the `DOCQA_RERANK=0` run is a clean
 retriever comparison.
 
+95% bootstrap intervals (`scripts/bootstrap_ci.py`, 10,000 resamples, seed 0), real embeddings, reranker off.
+"MRR vs hybrid" is the paired difference on the same questions:
+
+| Retrieval | sample MRR | vs hybrid | hard MRR | vs hybrid |
+|---|---|---|---|---|
+| vector only | 0.938 [0.844, 1.000] | -0.031 [-0.094, 0.000] | 0.817 [0.650, 0.958] | -0.001 [-0.163, +0.148] |
+| keyword only (BM25) | 0.896 [0.729, 1.000] | -0.073 [-0.208, 0.000] | 0.708 [0.500, 0.896] | -0.109 [-0.260, 0.000] |
+| hybrid (RRF) | 0.969 [0.906, 1.000] | | 0.818 [0.677, 0.938] | |
+
+Every interval is wide, and every paired difference against hybrid has an upper or lower bound at or
+across zero. With 16 answerable questions per set these runs show that BM25 alone is weaker, not that
+hybrid beats vector. The rerank-on and rerank-off MRR intervals overlap heavily too (hybrid on sample:
+0.922 [0.812, 1.000] with the reranker, 0.969 [0.906, 1.000] without), so the reranker result is a
+consistent direction across both sets plus one lost question, not a significant effect.
+
 What the numbers say:
 
 - **Vector search does most of the work.** Fusing BM25 adds about 0.03 MRR on the sample set and nothing
-  measurable on the hard set. With 16 answerable questions per set, differences this small are inside noise;
-  there are no confidence intervals yet.
+  measurable on the hard set; the intervals above show those differences are inside noise.
 - **The reranker lowered the scores here.** MRR fell on both sets, and hard hit@6 fell from 1.000 to 0.938.
   The one lost question is "Is the transit subsidy taken out before or after tax?": the correct passage
   (Employee Handbook p.9) is ranked first by both retrievers, but the cross-encoder pushes it out of the top 6
@@ -216,4 +230,4 @@ loop is called Forge, and its rules live in the
 - Numeric questions over large financial tables are still the weakest case.
 - The faithfulness judge and query rewriting have only been tested with a fake client here; their
   real-API numbers are a PC job.
-- Next: expose `allowed_docs` in the CLI and MCP server, test why the reranker hurts (a corpus without boilerplate filler, or a different cross-encoder), and add bootstrap intervals to the ablation table.
+- Next: expose `allowed_docs` in the CLI and MCP server, test why the reranker hurts (a corpus without boilerplate filler, or a different cross-encoder), and grow the eval sets (16 answerable questions per set is too few to separate retrievers).
