@@ -124,3 +124,10 @@ def test_compare_unusable_files_exit_2(pair, tmp_path, capsys, kind):
         assert QS[0] in err
     if kind == "only_in_one":
         assert "q7 new question" in err and QS[-1] in err
+
+
+def test_compare_delta_never_prints_negative_zero():
+    from docqa.compare import delta
+
+    assert delta({"mrr": 0.5}, {"mrr": 0.4999}, "mrr") == "+0.000"
+    assert delta({"mrr": 0.5}, {"mrr": None}, "mrr") == "n/a"

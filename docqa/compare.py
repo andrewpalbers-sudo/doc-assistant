@@ -53,7 +53,7 @@ def delta(before: dict, after: dict, metric: str) -> str:
     b, a = before.get(metric), after.get(metric)
     if b is None or a is None:
         return "n/a"
-    return f"{round(a - b, 3):+.3f}"
+    return f"{round(a - b, 3) + 0.0:+.3f}"  # + 0.0 turns a rounded -0.0 into +0.000
 
 
 def compare(before: dict, after: dict, before_name: str = "before", after_name: str = "after") -> dict:
