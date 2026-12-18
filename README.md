@@ -46,11 +46,36 @@ Retrieval, top 6 passages, hash embedder (a toy offline embedder) and no reranke
 | vector only (hash embedder) | 0.812 | 0.677 | 0.750 | 0.497 |
 | keyword only (BM25) | 0.938 | 0.896 | 0.812 | 0.708 |
 | hybrid (RRF) | 0.938 | 0.815 | 0.812 | 0.661 |
-| bge-small + BM25 + reranker | _run on PC_ | | _run on PC_ | |
 
-With the toy embedder the vector side is weak, so BM25 carries the score and fusion costs some MRR. Only the
-real-embedding row needs the model download, so it is filled in on a PC (`python -m docqa eval evals/sample.jsonl --ablate`
-after a normal, non-hash ingest).
+With the toy embedder the vector side is weak, so BM25 carries the score and fusion costs some MRR.
+
+Real embeddings (`BAAI/bge-small-en-v1.5`), top 6 passages, same index, reranker off (`DOCQA_RERANK=0`):
+
+| Retrieval | sample hit@6 | sample MRR | hard hit@6 | hard MRR |
+|---|---|---|---|---|
+| vector only | 1.000 | 0.938 | 1.000 | 0.817 |
+| keyword only (BM25) | 0.938 | 0.896 | 0.812 | 0.708 |
+| hybrid (RRF) | 1.000 | 0.969 | 1.000 | 0.818 |
+| hybrid + cross-encoder rerank | 1.000 | 0.922 | 0.938 | 0.766 |
+
+Run on 2026-12-18 at commit c55131f: Python 3.14.4, Windows (AMD64), 17 files, 521 pages, 554 chunks;
+reranker `ms-marco-MiniLM-L-6-v2`. Reproduce with `python -m docqa eval evals/sample.jsonl --ablate`
+after a normal ingest, once with `DOCQA_RERANK=0` and once with `DOCQA_RERANK=1`. With `DOCQA_RERANK=1`
+the reranker runs inside every row of the ablation table, so only the `DOCQA_RERANK=0` run is a clean
+retriever comparison.
+
+What the numbers say:
+
+- **Vector search does most of the work.** Fusing BM25 adds about 0.03 MRR on the sample set and nothing
+  measurable on the hard set. With 16 answerable questions per set, differences this small are inside noise;
+  there are no confidence intervals yet.
+- **The reranker lowered the scores here.** MRR fell on both sets, and hard hit@6 fell from 1.000 to 0.938.
+  The one lost question is "Is the transit subsidy taken out before or after tax?": the correct passage
+  (Employee Handbook p.9) is ranked first by both retrievers, but the cross-encoder pushes it out of the top 6
+  in favour of Region operations-manual pages. This corpus pads every page with near-identical boilerplate
+  sentences, which may be what the cross-encoder is matching on; that is a hypothesis and has not been
+  tested. Treat it as a result for this synthetic corpus, not a general claim about rerankers.
+  `DOCQA_RERANK` still defaults to `1`.
 
 ## Try it offline (no API key, no model download)
 
@@ -191,4 +216,4 @@ loop is called Forge, and its rules live in the
 - Numeric questions over large financial tables are still the weakest case.
 - The faithfulness judge and query rewriting have only been tested with a fake client here; their
   real-API numbers are a PC job.
-- Next: expose `allowed_docs` in the CLI and MCP server, and fill in the real-embedding results row.
+- Next: expose `allowed_docs` in the CLI and MCP server, test why the reranker hurts (a corpus without boilerplate filler, or a different cross-encoder), and add bootstrap intervals to the ablation table.
