@@ -34,6 +34,17 @@ def _print_ablation(a, items, k: int, out: str | None) -> None:
         Path(out).write_text(json.dumps({"ablation": rows}, indent=2), encoding="utf-8")
 
 
+def _load_eval_items(file: str) -> list[dict]:
+    """Load and validate an eval file before any index or model is touched; exit 2 if it is broken."""
+    from .evaluate import EvalSetError, load_evalset
+
+    try:
+        return load_evalset(Path(file))
+    except EvalSetError as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(2)
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252
@@ -54,6 +65,7 @@ def main(argv=None):
     if getattr(args, "ablate", False) and args.answers:
         p.error("--ablate measures retrieval only; drop --answers")
 
+    items = _load_eval_items(args.file) if args.cmd == "eval" else []
     s = get_settings()
     a = Assistant(s, reset=getattr(args, "reset", False))
 
@@ -84,9 +96,8 @@ def main(argv=None):
         if ans.unsupported_numbers:
             print(f"  WARNING: numbers not found in the passages their sentence cites: {ans.unsupported_numbers}")
     elif args.cmd == "eval":
-        from .evaluate import load_evalset, run_eval
+        from .evaluate import run_eval
 
-        items = load_evalset(Path(args.file))
         if args.ablate:
             _print_ablation(a, items, s.top_k, args.out)
             return

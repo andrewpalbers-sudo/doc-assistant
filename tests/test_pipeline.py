@@ -985,3 +985,64 @@ def test_access_filter_refuses_ambiguous_file_name(tmp_path):
     legal = next(c.doc_id for c in a.index.chunks.values() if "party" in c.text)
     hits = a.search("CEO salary", allowed_docs=[legal])
     assert hits and all("salary" not in h.chunk.text for h in hits)
+
+
+# --- T17: broken eval items are rejected with the file, line and field ---
+
+_GOOD = '{"question": "What is the fee?", "doc": "fees", "page": 2, "keywords": ["40"]}'
+
+
+@pytest.mark.parametrize("bad, field", [
+    ('{"question": "What is the fee?"}', "doc"),
+    ('{"question": "What is the fee?", "doc": ""}', "doc"),
+    ('{"question": "What is the fee?", "doc": "fees", "answerable": "false"}', "answerable"),
+    ('{"question": "What is the fee?", "doc": "fees", "page": 0}', "page"),
+    ('{"question": "What is the fee?", "doc": "fees", "page": true}', "page"),
+    ('{"question": "What is the fee?", "doc": "fees", "keywords": "40"}', "keywords"),
+    ('{"question": "", "doc": "fees"}', "question"),
+    ('["What is the fee?", "fees"]', "line"),
+    ('{"question": "What is the fee?", "doc": "fees"', "line"),
+])
+def test_load_evalset_rejects_broken_item(tmp_path, bad, field):
+    from docqa.evaluate import EvalSetError
+
+    f = tmp_path / "set.jsonl"
+    f.write_text(f"{_GOOD}\n\n{bad}\n{_GOOD}\n", encoding="utf-8")  # bad item is on line 3
+    with pytest.raises(EvalSetError) as e:
+        load_evalset(f)
+    msg = str(e.value)
+    assert "line 3" in msg and f"'{field}'" in msg and str(f) in msg
+
+
+def test_load_evalset_accepts_unanswerable_without_doc(tmp_path):
+    f = tmp_path / "set.jsonl"
+    f.write_text(_GOOD + '\n{"question": "Net revenue in Q2?", "answerable": false}\n', encoding="utf-8")
+    items = load_evalset(f)
+    assert len(items) == 2 and items[1]["answerable"] is False
+
+
+@pytest.mark.parametrize("name", ["sample.jsonl", "hard.jsonl"])
+def test_shipped_evalsets_still_load(name):
+    import json
+
+    path = ROOT / "evals" / name
+    raw = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert load_evalset(path) == raw
+
+
+def test_cli_eval_broken_file_exits_2_before_index(tmp_path, monkeypatch, capsys):
+    import docqa.cli as cli
+
+    def no_assistant(*a, **k):
+        raise AssertionError("Assistant must not be constructed for a broken eval file")
+
+    monkeypatch.setattr(cli, "Assistant", no_assistant)
+    monkeypatch.setenv("DOCQA_INDEX_DIR", str(tmp_path / "idx"))
+    f = tmp_path / "set.jsonl"
+    f.write_text('{"question": "What is the fee?"}\n', encoding="utf-8")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["eval", str(f)])
+    assert e.value.code == 2
+    err = capsys.readouterr().err
+    assert "line 1" in err and "'doc'" in err
+    assert not (tmp_path / "idx").exists()
