@@ -16,7 +16,16 @@ from __future__ import annotations
 import re
 from decimal import Decimal, InvalidOperation
 
-_CITE_RE = re.compile(r"\[(\d+)\]")
+_CITE_RE = re.compile(r"\[(\d+(?:[ \t]*,[ \t]*\d+)*)\]")  # "[3]" or a group "[1, 2]"
+
+
+def cited_numbers(text: str) -> list[int]:
+    """Every number in the citation markers of `text`, in order: "[1, 2] ... [4]" gives [1, 2, 4].
+
+    A marker is a bracket holding only integers separated by commas (spaces allowed around them);
+    "[2026 edition]", "[1.5]", "[]" and "[1,]" are not markers.
+    """
+    return [int(n) for group in _CITE_RE.findall(text) for n in group.split(",")]
 _NUM_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
 _SENT_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?![a-z])|\n+")  # "e.g. the 5th" stays one sentence
 _LIST_MARKER_RE = re.compile(r"^[ \t]*(?:\d+[.)]|[-*\u2022])[ \t]+", re.MULTILINE)
@@ -60,7 +69,7 @@ def unsupported_numbers(text: str, passages: dict[int, str]) -> list[str]:
     """
     missing: list[str] = []
     for sentence in split_sentences(text):
-        cited = {int(n) for n in _CITE_RE.findall(sentence)} & passages.keys()
+        cited = set(cited_numbers(sentence)) & passages.keys()
         found: set[str] = set().union(*(number_values(passages[n]) for n in cited)) if cited else set()
         for token in find_numbers(sentence):
             if normalize_number(token) not in found and token not in missing:

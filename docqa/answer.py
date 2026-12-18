@@ -8,10 +8,9 @@ Each citation maps back to a file name, page number and the exact passage.
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
-from .grounding import unsupported_numbers
+from .grounding import cited_numbers, unsupported_numbers
 from .retrieve import Hit
 
 NOT_FOUND = "The documents don't cover this."
@@ -54,7 +53,7 @@ def format_sources(hits: list[Hit]) -> str:
 
 
 def parse_citations(text: str, hits: list[Hit]) -> tuple[list[Citation], list[int]]:
-    nums = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text)})
+    nums = sorted(set(cited_numbers(text)))
     valid = [n for n in nums if 1 <= n <= len(hits)]
     invalid = [n for n in nums if n not in valid]
     cites = [Citation(n, hits[n - 1].chunk.doc_name, hits[n - 1].chunk.page, hits[n - 1].chunk.text) for n in valid]

@@ -985,3 +985,43 @@ def test_access_filter_refuses_ambiguous_file_name(tmp_path):
     legal = next(c.doc_id for c in a.index.chunks.values() if "party" in c.text)
     hits = a.search("CEO salary", allowed_docs=[legal])
     assert hits and all("salary" not in h.chunk.text for h in hits)
+
+
+# ---------- T16: grouped citations "[1, 2]" ----------
+
+@pytest.mark.parametrize("marker", ["[1, 2]", "[1,2]"])
+def test_grouped_citation_cites_each_number(marker):
+    cites, invalid = parse_citations(f"It is 45 days {marker}.", _hits("45 days.", "Also 45 days."))
+    assert [c.n for c in cites] == [1, 2] and invalid == []
+
+
+def test_grouped_citation_reports_out_of_range_number():
+    cites, invalid = parse_citations("It is 45 days [1, 99].", _hits("45 days.", "Other."))
+    assert [c.n for c in cites] == [1] and invalid == [99]
+
+
+def test_grouped_citation_adjacent_markers_unchanged():
+    cites, invalid = parse_citations("It is 45 days [1][2].", _hits("45 days.", "Other."))
+    assert [c.n for c in cites] == [1, 2] and invalid == []
+
+
+@pytest.mark.parametrize("marker", ["[2026 edition]", "[1.5]", "[]", "[1,]"])
+def test_grouped_citation_rejects_non_markers(marker):
+    assert parse_citations(f"See the guide {marker}.", _hits("Guide.", "Other.")) == ([], [])
+
+
+def test_grouped_citation_numbers_supported_by_any_cited_passage():
+    ans = _ask("The fee is $40 [1, 2].", "There is a fee.", "The fee is $40.")
+    assert [c.n for c in ans.citations] == [1, 2]
+    assert ans.unsupported_numbers == [] and ans.grounded
+
+
+def test_grouped_citation_unsupported_number_reported():
+    ans = _ask("The fee is $40 [1, 2].", "There is a fee.", "The fee is $50.")
+    assert ans.unsupported_numbers == ["40"]
+
+
+def test_grouped_citation_after_period_belongs_to_sentence():
+    assert split_sentences("The fee is $40. [1, 2]") == ["The fee is $40. [1, 2]"]
+    ans = _ask("The fee is $40. [1, 2]", "There is a fee.", "The fee is $40.")
+    assert ans.unsupported_numbers == [] and ans.grounded
