@@ -3,6 +3,7 @@
   python -m docqa ask "What is our refund policy?"
   python -m docqa search "refund policy"          (retrieval only, no API cost unless DOCQA_REWRITE=1)
   python -m docqa eval evals/sample.jsonl [--answers [--judge]] [--ablate]
+  python -m docqa compare before.json after.json  (diff two `eval --out` files; no index, no model)
   python -m docqa docs                            (list indexed documents)
   python -m docqa mcp                             (MCP server on stdio: search_documents, list_documents)
 Set DOCQA_REWRITE=1 to rewrite short questions into 2-3 LLM search queries fused with RRF.
@@ -34,6 +35,19 @@ def _print_ablation(a, items, k: int, out: str | None) -> None:
         Path(out).write_text(json.dumps({"ablation": rows}, indent=2), encoding="utf-8")
 
 
+def _compare(before: str, after: str) -> int:
+    """Run `compare` without touching the index; return the exit code."""
+    from .compare import CompareError, run_compare
+
+    try:
+        code, report = run_compare(before, after)
+    except CompareError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(report)
+    return code
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252
@@ -48,11 +62,16 @@ def main(argv=None):
     pe.add_argument("--out", help="write full results JSON here (with --ablate: {\"ablation\": [per-mode summaries]})")
     sub.add_parser("docs")
     sub.add_parser("mcp", help="serve search over the Model Context Protocol (stdio)")
+    pc = sub.add_parser("compare", help="list questions fixed, broken or moved between two `eval --out` files")
+    pc.add_argument("before"); pc.add_argument("after")
     args = p.parse_args(argv)
     if getattr(args, "judge", False) and not args.answers:
         p.error("--judge needs --answers")
     if getattr(args, "ablate", False) and args.answers:
         p.error("--ablate measures retrieval only; drop --answers")
+
+    if args.cmd == "compare":
+        sys.exit(_compare(args.before, args.after))
 
     s = get_settings()
     a = Assistant(s, reset=getattr(args, "reset", False))
