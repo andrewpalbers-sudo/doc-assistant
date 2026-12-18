@@ -10,7 +10,7 @@ and shows the file and page each claim came from. If the documents don't say, it
 files -> load (keep page numbers) -> chunk (per page, overlapping) -> embed (bge-small, local)
       -> Chroma vector DB  +  BM25 keyword index
 question -> [optional: LLM rewrites a short question into 2-3 queries]
-         -> vector search + keyword search -> reciprocal rank fusion -> cross-encoder rerank
+         -> vector search + keyword search -> reciprocal rank fusion -> (optional) cross-encoder rerank
          -> top 6 passages, numbered -> Claude answers with [n] citations
          -> citations checked, numbers checked against the passages each sentence cites
 ```
@@ -75,7 +75,7 @@ What the numbers say:
   in favour of Region operations-manual pages. This corpus pads every page with near-identical boilerplate
   sentences, which may be what the cross-encoder is matching on; that is a hypothesis and has not been
   tested. Treat it as a result for this synthetic corpus, not a general claim about rerankers.
-  `DOCQA_RERANK` still defaults to `1`.
+  `DOCQA_RERANK` now defaults to `0`.
 
 ## Try it offline (no API key, no model download)
 
@@ -160,7 +160,7 @@ Deleting a file does not remove its chunks.
 | `mcp` | MCP server on stdio |
 | `DOCQA_EMBEDDER` | `fastembed` (default, real model) or `hash` (offline toy embedder) |
 | `DOCQA_EMBED_MODEL`, `DOCQA_RERANK_MODEL` | Which fastembed embedding and cross-encoder models to use (defaults above) |
-| `DOCQA_RERANK` | `1` (default) or `0` to skip the cross-encoder; always off with the hash embedder |
+| `DOCQA_RERANK` | `0` (default) or `1` to rerank with the cross-encoder; always off with the hash embedder. Off by default because it lowered MRR on the bundled corpus (see Evals) |
 | `DOCQA_REWRITE`, `DOCQA_REWRITE_MAX_WORDS` | Query rewriting on/off (default off) and the question length that triggers it (default 6) |
 | `DOCQA_INDEX_DIR` | Where the index lives (default `data/index`) |
 | `DOCQA_LLM_MODEL` | Claude model for answers, rewriting and judging |

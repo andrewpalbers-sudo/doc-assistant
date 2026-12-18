@@ -27,7 +27,7 @@ class Settings:
     # "fastembed" = real local embeddings (BAAI/bge-small-en-v1.5). "hash" = offline toy embedder for tests.
     embedder: str = field(default_factory=lambda: os.getenv("DOCQA_EMBEDDER", "fastembed"))
     embed_model: str = field(default_factory=lambda: os.getenv("DOCQA_EMBED_MODEL", "BAAI/bge-small-en-v1.5"))
-    rerank: bool = field(default_factory=lambda: os.getenv("DOCQA_RERANK", "1") == "1")
+    rerank: bool = field(default_factory=lambda: os.getenv("DOCQA_RERANK", "0") == "1")
     rerank_model: str = field(default_factory=lambda: os.getenv("DOCQA_RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2"))
     llm_model: str = field(default_factory=lambda: os.getenv("DOCQA_LLM_MODEL", "claude-sonnet-5-5"))
     # Query rewriting (off by default): short questions become 2-3 LLM-written queries fused with RRF.
