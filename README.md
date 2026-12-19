@@ -10,7 +10,7 @@ and shows the file and page each claim came from. If the documents don't say, it
 files -> load (keep page numbers) -> chunk (per page, overlapping) -> embed (bge-small, local)
       -> Chroma vector DB  +  BM25 keyword index
 question -> [optional: LLM rewrites a short question into 2-3 queries]
-         -> vector search + keyword search -> reciprocal rank fusion -> cross-encoder rerank
+         -> vector search + keyword search -> reciprocal rank fusion -> (optional) cross-encoder rerank
          -> top 6 passages, numbered -> Claude answers with [n] citations
          -> citations checked, numbers checked against the passages each sentence cites
 ```
@@ -46,11 +46,50 @@ Retrieval, top 6 passages, hash embedder (a toy offline embedder) and no reranke
 | vector only (hash embedder) | 0.812 | 0.677 | 0.750 | 0.497 |
 | keyword only (BM25) | 0.938 | 0.896 | 0.812 | 0.708 |
 | hybrid (RRF) | 0.938 | 0.815 | 0.812 | 0.661 |
-| bge-small + BM25 + reranker | _run on PC_ | | _run on PC_ | |
 
-With the toy embedder the vector side is weak, so BM25 carries the score and fusion costs some MRR. Only the
-real-embedding row needs the model download, so it is filled in on a PC (`python -m docqa eval evals/sample.jsonl --ablate`
-after a normal, non-hash ingest).
+With the toy embedder the vector side is weak, so BM25 carries the score and fusion costs some MRR.
+
+Real embeddings (`BAAI/bge-small-en-v1.5`), top 6 passages, same index, reranker off (`DOCQA_RERANK=0`):
+
+| Retrieval | sample hit@6 | sample MRR | hard hit@6 | hard MRR |
+|---|---|---|---|---|
+| vector only | 1.000 | 0.938 | 1.000 | 0.817 |
+| keyword only (BM25) | 0.938 | 0.896 | 0.812 | 0.708 |
+| hybrid (RRF) | 1.000 | 0.969 | 1.000 | 0.818 |
+| hybrid + cross-encoder rerank | 1.000 | 0.922 | 0.938 | 0.766 |
+
+Run on 2026-12-18 at commit c55131f: Python 3.14.4, Windows (AMD64), 17 files, 521 pages, 554 chunks;
+reranker `ms-marco-MiniLM-L-6-v2`. Reproduce with `python -m docqa eval evals/sample.jsonl --ablate`
+after a normal ingest, once with `DOCQA_RERANK=0` and once with `DOCQA_RERANK=1`. With `DOCQA_RERANK=1`
+the reranker runs inside every row of the ablation table, so only the `DOCQA_RERANK=0` run is a clean
+retriever comparison.
+
+95% bootstrap intervals (`scripts/bootstrap_ci.py`, 10,000 resamples, seed 0), real embeddings, reranker off.
+"MRR vs hybrid" is the paired difference on the same questions:
+
+| Retrieval | sample MRR | vs hybrid | hard MRR | vs hybrid |
+|---|---|---|---|---|
+| vector only | 0.938 [0.844, 1.000] | -0.031 [-0.094, 0.000] | 0.817 [0.650, 0.958] | -0.001 [-0.163, +0.148] |
+| keyword only (BM25) | 0.896 [0.729, 1.000] | -0.073 [-0.208, 0.000] | 0.708 [0.500, 0.896] | -0.109 [-0.260, 0.000] |
+| hybrid (RRF) | 0.969 [0.906, 1.000] | | 0.818 [0.677, 0.938] | |
+
+Every interval is wide, and every paired difference against hybrid has an upper or lower bound at or
+across zero. With 16 answerable questions per set these runs show that BM25 alone is weaker, not that
+hybrid beats vector. The rerank-on and rerank-off MRR intervals overlap heavily too (hybrid on sample:
+0.922 [0.812, 1.000] with the reranker, 0.969 [0.906, 1.000] without), so the reranker result is a
+consistent direction across both sets plus one lost question, not a significant effect.
+
+What the numbers say:
+
+- **Vector search does most of the work.** Fusing BM25 adds about 0.03 MRR on the sample set and nothing
+  measurable on the hard set; the intervals above show those differences are inside noise.
+- **The reranker lowered the scores here.** MRR fell on both sets, and hard hit@6 fell from 1.000 to 0.938.
+  The one lost question is "Is the transit subsidy taken out before or after tax?": the correct passage
+  (Employee Handbook p.9) is ranked first by both retrievers, but the cross-encoder pushes it out of the top 6
+  in favour of Region operations-manual pages. This corpus pads every page with near-identical boilerplate
+  sentences, which may be what the cross-encoder is matching on; that is a hypothesis and has not been
+  tested. Treat it as a result for this synthetic corpus, not a general claim about rerankers.
+  `DOCQA_RERANK` now defaults to `0`.
 
 ## Try it offline (no API key, no model download)
 
@@ -135,7 +174,7 @@ Deleting a file does not remove its chunks.
 | `mcp` | MCP server on stdio |
 | `DOCQA_EMBEDDER` | `fastembed` (default, real model) or `hash` (offline toy embedder) |
 | `DOCQA_EMBED_MODEL`, `DOCQA_RERANK_MODEL` | Which fastembed embedding and cross-encoder models to use (defaults above) |
-| `DOCQA_RERANK` | `1` (default) or `0` to skip the cross-encoder; always off with the hash embedder |
+| `DOCQA_RERANK` | `0` (default) or `1` to rerank with the cross-encoder; always off with the hash embedder. Off by default because it lowered MRR on the bundled corpus (see Evals) |
 | `DOCQA_REWRITE`, `DOCQA_REWRITE_MAX_WORDS` | Query rewriting on/off (default off) and the question length that triggers it (default 6) |
 | `DOCQA_INDEX_DIR` | Where the index lives (default `data/index`) |
 | `DOCQA_LLM_MODEL` | Claude model for answers, rewriting and judging |
@@ -191,4 +230,4 @@ loop is called Forge, and its rules live in the
 - Numeric questions over large financial tables are still the weakest case.
 - The faithfulness judge and query rewriting have only been tested with a fake client here; their
   real-API numbers are a PC job.
-- Next: expose `allowed_docs` in the CLI and MCP server, and fill in the real-embedding results row.
+- Next: expose `allowed_docs` in the CLI and MCP server, test why the reranker hurts (a corpus without boilerplate filler, or a different cross-encoder), and grow the eval sets (16 answerable questions per set is too few to separate retrievers).
