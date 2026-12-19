@@ -6,6 +6,7 @@ Eval file: JSON lines, one per question:
 - page: optional; if given, a hit must also be on that page
 - keywords: optional; strings the answer should contain
 - answerable: false for questions the corpus cannot answer (the system should refuse)
+load_evalset rejects a broken item (EvalSetError naming file, line and field); `eval` exits 2 on one.
 
 Retrieval metrics (free, no LLM):
   hit@k  share of answerable questions whose right passage is in the top k
@@ -29,8 +30,46 @@ from pathlib import Path
 from .answer import NOT_FOUND
 
 
+class EvalSetError(ValueError):
+    """An eval file line that breaks the item rules; the message names the file, line and field."""
+
+
+def _item_problem(item) -> tuple[str, str] | None:
+    """Return (field, problem) for the first rule the item breaks, or None if it is valid."""
+    if not isinstance(item, dict):
+        return "line", "not a JSON object"
+    q = item.get("question")
+    if not isinstance(q, str) or not q.strip():
+        return "question", "must be a non-empty string"
+    if "answerable" in item and not isinstance(item["answerable"], bool):
+        return "answerable", "must be true or false (a JSON boolean)"
+    doc = item.get("doc")
+    if item.get("answerable", True) and (not isinstance(doc, str) or not doc.strip()):
+        return "doc", "an answerable item needs a non-empty string"
+    page = item.get("page")
+    if "page" in item and (isinstance(page, bool) or not isinstance(page, int) or page < 1):
+        return "page", "must be a positive integer"
+    kws = item.get("keywords")
+    if "keywords" in item and (not isinstance(kws, list) or not all(isinstance(k, str) and k.strip() for k in kws)):
+        return "keywords", "must be a list of non-empty strings"
+    return None
+
+
 def load_evalset(path: Path) -> list[dict]:
-    return [json.loads(l) for l in Path(path).read_text(encoding="utf-8").splitlines() if l.strip()]
+    """Read a JSON-lines eval file, raising EvalSetError on the first broken item."""
+    items = []
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            item = None
+        problem = _item_problem(item)
+        if problem:
+            raise EvalSetError(f"{path}, line {n}, field '{problem[0]}': {problem[1]}")
+        items.append(item)
+    return items
 
 
 def _is_match(hit, item) -> bool:
