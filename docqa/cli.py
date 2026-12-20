@@ -1,5 +1,5 @@
 """Command line:
-  python -m docqa ingest <folder> [--reset]
+  python -m docqa ingest <folder> [--reset | --prune]   (--prune: drop chunks of files deleted from <folder>)
   python -m docqa ask "What is our refund policy?"
   python -m docqa search "refund policy"          (retrieval only, no API cost unless DOCQA_REWRITE=1)
   python -m docqa eval evals/sample.jsonl [--answers [--judge]] [--ablate]
@@ -59,12 +59,23 @@ def _compare(before: str, after: str) -> int:
     return code
 
 
+def _check_prune(args) -> None:
+    """--prune needs an existing folder and no --reset; a mistyped path must never empty the index."""
+    if args.reset:
+        print("--prune and --reset cannot be combined (--reset already rebuilds the index)", file=sys.stderr)
+        sys.exit(2)
+    if not Path(args.path).is_dir():
+        print(f"--prune needs an existing folder; {args.path!r} is not one", file=sys.stderr)
+        sys.exit(2)
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252
     p = argparse.ArgumentParser(prog="docqa")
     sub = p.add_subparsers(dest="cmd", required=True)
     pi = sub.add_parser("ingest"); pi.add_argument("path"); pi.add_argument("--reset", action="store_true")
+    pi.add_argument("--prune", action="store_true", help="after ingesting, remove files deleted from this folder")
     pa = sub.add_parser("ask"); pa.add_argument("question")
     ps = sub.add_parser("search"); ps.add_argument("query"); ps.add_argument("-k", type=int, default=6)
     pe = sub.add_parser("eval"); pe.add_argument("file"); pe.add_argument("--answers", action="store_true")
@@ -84,6 +95,8 @@ def main(argv=None):
     if args.cmd == "compare":
         sys.exit(_compare(args.before, args.after))
 
+    if args.cmd == "ingest" and args.prune:
+        _check_prune(args)  # before Assistant(): nothing may change on a bad call
     items = _load_eval_items(args.file) if args.cmd == "eval" else []
     s = get_settings()
     a = Assistant(s, reset=getattr(args, "reset", False))
@@ -91,6 +104,8 @@ def main(argv=None):
     if args.cmd == "ingest":
         print(f"Indexing {args.path} with {s.embedder} ...")
         stats = a.ingest(Path(args.path))
+        if args.prune:
+            stats["pruned"] = a.prune(Path(args.path))
         print(json.dumps(stats))
     elif args.cmd == "mcp":
         from .mcp_server import MCPServer, serve

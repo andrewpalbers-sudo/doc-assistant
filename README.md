@@ -156,13 +156,18 @@ text. Unchanged files are still skipped, but a large re-ingest takes as long as 
 An edited file replaces its earlier version: the index records which file path holds each document
 (`sources.json`), and when a path's text changes, the old chunks are removed once no other recorded path
 still has that text. Indexes built before paths were recorded keep their old versions until `--reset`.
-Deleting a file does not remove its chunks.
+Deleting a file removes its chunks only with `ingest <folder> --prune`: after the normal ingest, every
+recorded path under that folder that no longer exists is forgotten, and its chunks go once no other recorded
+path still has that text. A file that still exists but fails to load keeps its chunks, paths outside the
+folder are never touched, and documents from indexes built before paths were recorded are never pruned.
+`--prune` needs an existing folder and cannot be combined with `--reset`.
 
 ## Flags and settings
 
 | Command or setting | What it does |
 |---|---|
 | `ingest <folder> [--reset]` | Index every supported file under the folder; `--reset` deletes the index first |
+| `ingest <folder> --prune` | Also remove the chunks of files deleted from that folder; stats gain `pruned` (chunks removed) |
 | `ask "<question>"` | Answer with citations; warns on invented citations, ungrounded answers and unsupported numbers |
 | `search "<query>" [-k N]` | Retrieval only, no API call (unless `DOCQA_REWRITE=1`) |
 | `eval <file>` | hit@6, MRR and context precision (share of returned hits that are a right passage) over a JSONL eval set |
