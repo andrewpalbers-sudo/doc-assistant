@@ -165,7 +165,7 @@ Deleting a file does not remove its chunks.
 | `ingest <folder> [--reset]` | Index every supported file under the folder; `--reset` deletes the index first |
 | `ask "<question>"` | Answer with citations; warns on invented citations, ungrounded answers and unsupported numbers |
 | `search "<query>" [-k N]` | Retrieval only, no API call (unless `DOCQA_REWRITE=1`) |
-| `eval <file>` | hit@6 and MRR over a JSONL eval set |
+| `eval <file>` | hit@6, MRR and context precision (share of returned hits that are a right passage) over a JSONL eval set |
 | `eval <file> --answers` | Also generates answers: grounded share, keyword share, refusal rate on unanswerable questions, and `numbers` (share of answers with no unsupported figure) |
 | `eval <file> --answers --judge` | Second LLM call grades each answer SUPPORTED / PARTIAL / UNSUPPORTED against its cited passages; reports the share SUPPORTED |
 | `eval <file> --ablate` | Markdown table of vector-only, keyword-only and hybrid retrieval on the same index |
