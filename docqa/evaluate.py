@@ -11,6 +11,8 @@ load_evalset rejects a broken item (EvalSetError naming file, line and field); `
 Retrieval metrics (free, no LLM):
   hit@k  share of answerable questions whose right passage is in the top k
   MRR    mean of 1/rank of the first right passage (rewards ranking it first)
+  context_precision  mean share of returned hits that are a right passage (zero hits count as 0);
+         per row as `precision`, null for unanswerable questions and left out of the mean
 Answer metrics (with --answers, uses the LLM):
   grounded    answer cites only real sources, or correctly refuses
   keyword     answer contains every expected keyword
@@ -78,6 +80,15 @@ def _is_match(hit, item) -> bool:
     return "page" not in item or hit.chunk.page == item["page"]
 
 
+def _precision(hits, item) -> float:
+    """Share of returned hits that match the item; 0.0 when nothing was returned."""
+    return sum(_is_match(h, item) for h in hits) / len(hits) if hits else 0.0
+
+
+def _mean(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 3) if values else None
+
+
 def _judge_row(ans, model: str, client) -> dict:
     from .judge import judge as run_judge
 
@@ -102,15 +113,17 @@ def _numbers_share(rows: list[dict]) -> float | None:
 
 def run_eval(assistant, items: list[dict], with_answers: bool = False, client=None, judge: bool = False,
              mode: str = "hybrid") -> dict:
-    rows, hits_at_k, rr = [], [], []
+    rows, hits_at_k, rr, precisions = [], [], [], []
     for item in items:
         answerable = item.get("answerable", True)
         hits = assistant.search(item["question"], client=client, mode=mode)
         rank = next((i for i, h in enumerate(hits, 1) if _is_match(h, item)), None) if answerable else None
-        row = {"question": item["question"], "rank": rank}
+        precision = _precision(hits, item) if answerable else None
+        row = {"question": item["question"], "rank": rank, "precision": precision}
         if answerable:
             hits_at_k.append(rank is not None)
             rr.append(1.0 / rank if rank else 0.0)
+            precisions.append(precision)
         if with_answers:
             from .answer import answer
 
@@ -129,6 +142,7 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
         "questions": len(items),
         "hit@k": round(sum(hits_at_k) / len(hits_at_k), 3) if hits_at_k else None,
         "mrr": round(sum(rr) / len(rr), 3) if rr else None,
+        "context_precision": _mean(precisions),
     }
     if with_answers:
         ans_rows = [r for r, it in zip(rows, items) if it.get("answerable", True)]

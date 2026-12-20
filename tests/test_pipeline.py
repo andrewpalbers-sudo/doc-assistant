@@ -246,7 +246,7 @@ def test_cli_eval_without_judge_unchanged(cli_index, capsys):
     out = capsys.readouterr().out
     assert "VERDICT" not in out and "supported" not in out
     summary = json.loads(out[out.index("{"):])
-    assert set(summary) == {"questions", "hit@k", "mrr"}
+    assert set(summary) == {"questions", "hit@k", "mrr", "context_precision"}
 
 
 def test_cli_judge_needs_answers(cli_index):
