@@ -191,8 +191,11 @@ any MCP client can search the index with page citations. Tools:
 
 - `search_documents(query, k=6)`: passages best first, each with rank, file, page, text and score
 - `list_documents()`: every indexed file with its page count
+- `get_page(file, page)`: every passage stored for one page of one file, in index order, so a client can
+  read the whole page a search result cites (reads the index only: no embedding, search or model call)
 
-Bad input (empty query, `k` outside 1-20, wrong types) comes back as a tool error the client's model can
+Bad input (empty query, `k` outside 1-20, wrong types, a file or page with no passages, a file name shared
+by several documents) comes back as a tool error the client's model can
 fix, not a crash. To add it to an MCP client, point the client at the command, for example:
 
 ```json

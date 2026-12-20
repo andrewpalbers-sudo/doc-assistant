@@ -565,7 +565,7 @@ def test_mcp_initialize_and_list_tools(mcp):
     assert init["result"]["protocolVersion"] == "2025-06-18" and init["result"]["serverInfo"]["name"] == "docqa"
     assert mcp.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
     tools = {t["name"]: t for t in _rpc(mcp, "tools/list")["result"]["tools"]}
-    assert set(tools) == {"search_documents", "list_documents"}
+    assert set(tools) == {"search_documents", "list_documents", "get_page"}
     schema = tools["search_documents"]["inputSchema"]
     assert schema["required"] == ["query"] and schema["properties"]["k"]["maximum"] == 20
     assert schema["properties"]["k"]["minimum"] == 1 and schema["properties"]["query"]["type"] == "string"

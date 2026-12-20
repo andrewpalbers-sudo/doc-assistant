@@ -145,4 +145,4 @@ def test_offline_block_runs(tmp_path):
     assert any("EVAL GATE PASSED" in out for out in outputs.values())
     mcp = next(out for cmd, out in outputs.items() if cmd.endswith("docqa mcp"))
     names = [t["name"] for t in json.loads(mcp)["result"]["tools"]]
-    assert names == ["search_documents", "list_documents"]
+    assert names == ["search_documents", "list_documents", "get_page"]
