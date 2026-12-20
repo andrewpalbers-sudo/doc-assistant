@@ -5,7 +5,7 @@
   python -m docqa eval evals/sample.jsonl [--answers [--judge]] [--ablate]
   python -m docqa compare before.json after.json  (diff two `eval --out` files; no index, no model)
   python -m docqa docs                            (list indexed documents)
-  python -m docqa mcp                             (MCP server on stdio: search_documents, list_documents)
+  python -m docqa mcp                             (MCP server on stdio: search_documents, list_documents, get_page)
 Set DOCQA_REWRITE=1 to rewrite short questions into 2-3 LLM search queries fused with RRF.
 """
 from __future__ import annotations

@@ -4,7 +4,10 @@ Transport: JSON-RPC 2.0 over stdio, one message per line (`python -m docqa mcp`)
 Tools:
   search_documents(query, k=6)  passages ranked by hybrid retrieval, each with file, page and text
   list_documents()              every indexed file with its page count
-Bad tool input (empty query, k outside 1-20, wrong types, unknown arguments) returns a tool result
+  get_page(file, page)          every passage stored for one page of one file, in index order
+                                (reads the stored chunks only: no embedding, search or model call)
+Bad tool input (empty query, k outside 1-20, wrong types, unknown arguments, a file or page with no
+passages, a file name shared by several documents) returns a tool result
 with isError true and a message saying what to fix, so the client's model can correct the call.
 Protocol errors (unknown method or tool, malformed JSON) return JSON-RPC errors. Nothing crashes
 the loop; diagnostics go to stderr because stdout carries the protocol.
@@ -44,6 +47,24 @@ TOOLS: list[dict[str, Any]] = [
         "description": "List every indexed document. Returns {documents: [{file, pages}], count} sorted by file name.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
+    {
+        "name": "get_page",
+        "description": (
+            "Read one page of an indexed document, for example the page a search result cites. Returns "
+            "{file, page, passages: [text, ...], count} with the page's passages in index order; neighbouring "
+            "passages can overlap by a few words."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string", "minLength": 1,
+                         "description": "Exact file name as search_documents or list_documents gives it (case-sensitive)."},
+                "page": {"type": "integer", "minimum": 1, "description": "1-based page number."},
+            },
+            "required": ["file", "page"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -70,6 +91,27 @@ def _validate_search(args: dict[str, Any]) -> tuple[str, int]:
     return query.strip(), k
 
 
+def _validate_get_page(args: dict[str, Any]) -> tuple[str, int]:
+    unknown = sorted(set(args) - {"file", "page"})
+    if unknown:
+        raise ToolInputError(f"unknown argument(s): {', '.join(unknown)}")
+    file = args.get("file")
+    if not isinstance(file, str):
+        raise ToolInputError("file must be a string")
+    if not file:
+        raise ToolInputError("file must not be empty")
+    if "page" not in args:
+        raise ToolInputError("page is required")
+    page = args["page"]
+    if isinstance(page, float) and page.is_integer():
+        page = int(page)  # JSON Schema counts 2.0 as an integer
+    if isinstance(page, bool) or not isinstance(page, int):
+        raise ToolInputError("page must be an integer")
+    if page < 1:
+        raise ToolInputError(f"page must be 1 or more, got {page}")
+    return file, page
+
+
 def _tool_result(payload: dict[str, Any], is_error: bool = False) -> dict[str, Any]:
     text = payload["error"] if is_error else json.dumps(payload, ensure_ascii=False)
     result: dict[str, Any] = {"content": [{"type": "text", "text": text}], "isError": is_error}
@@ -84,6 +126,7 @@ class MCPServer:
         self._tools: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "search_documents": self._search,
             "list_documents": self._list,
+            "get_page": self._get_page,
         }
 
     def _search(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -100,6 +143,19 @@ class MCPServer:
             raise ToolInputError(f"list_documents takes no arguments, got: {', '.join(sorted(args))}")
         docs = [{"file": name, "pages": pages} for name, pages in sorted(self.assistant.index.documents().items())]
         return {"documents": docs, "count": len(docs)}
+
+    def _get_page(self, args: dict[str, Any]) -> dict[str, Any]:
+        file, page = _validate_get_page(args)
+        chunks = [c for c in self.assistant.index.chunks.values() if c.doc_name == file]
+        if not chunks:
+            raise ToolInputError(f"no document named {file!r}; use the exact name from list_documents")
+        if len({c.doc_id for c in chunks}) > 1:
+            raise ToolInputError(f"document name {file!r} matches several documents; it cannot pick one page")
+        passages = [c.text for c in chunks if c.page == page]
+        if not passages:
+            last = max(c.page for c in chunks)
+            raise ToolInputError(f"{file!r} has no passages on page {page}; its pages run 1 to {last}")
+        return {"file": file, "page": page, "passages": passages, "count": len(passages)}
 
     def _call_tool(self, params: dict[str, Any]) -> dict[str, Any]:
         tool = self._tools[params["name"]]
