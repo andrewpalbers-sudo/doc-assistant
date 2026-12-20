@@ -57,6 +57,27 @@ class Assistant:
                 log(f"  ! failed {path.name}: {e}")
         return stats
 
+    def prune(self, root: Path, log=print) -> int:
+        """Forget recorded paths under `root` that no longer exist; returns the chunks removed.
+
+        Run it after ingesting `root`, so a moved file is recorded under its new path first. A path that
+        still exists is kept even if it failed to load. A doc id's chunks go only when no recorded path
+        holds that text any more. Paths outside `root`, and documents with no recorded path, are untouched.
+        """
+        base = Path(root).resolve()
+        removed = 0
+        for src in sorted(self.index.sources):
+            path = Path(src)
+            if not path.is_relative_to(base) or path.exists():
+                continue
+            doc_id = self.index.sources[src]
+            self.index.set_source(src, None)
+            gone = 0 if self.index.paths_for(doc_id) else self.index.remove_doc(doc_id)
+            removed += gone
+            kept = "" if gone else " (its text is still held by another file)"
+            log(f"  - pruned {path.name}: {gone} chunks removed{kept}")
+        return removed
+
     def _replace_source(self, path: Path, doc_id: str, legacy: bool, known: set[str], log) -> None:
         """Record that `path` now holds `doc_id`, and drop the text it held before if no other path has it.
 
