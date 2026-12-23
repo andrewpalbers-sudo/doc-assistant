@@ -12,6 +12,7 @@ Newest last. Each loop run reads the last 3 entries and the Lessons first.
 - A PR must not touch a protected path (eval_gate, baseline) even for a one-word safety pin; put the safety in the code's default and note the pin for Andrew (Gatekeeper rejection of #3).
 - To prove "unchanged when off", leave the old path untouched and diff exact outputs (hit tuples, stats JSON, tool definitions) against main before and after (T3, T8).
 - Test any check over LLM answer text on numbered and bulleted answers, not only prose (T9, T16).
+- A task that adds to an exactly pinned set (summary keys, the MCP tool list) must update that test on purpose: record main's output before editing and say in the PR body that the change is intended, so it is not read as editing a test to pass (T19, T20).
 
 ## 2026-12-08 - SETUP - DONE
 Repo created from the Dec 7 build. pytest 8/8. Added the eval gate (frozen corpus, median of 3, floor hit@k 0.75 / mrr 0.54), LOOP.md, TASK.md, CI.
@@ -118,3 +119,23 @@ Lesson: A grouped-marker regex must not swallow a thousands-separated number lik
 PR: see branch loop/T18-compare-runs | Cycles: 3 | Checks: pytest 117/117, eval hit@k 0.938 / mrr 0.815, done-check pass, forge_check pass | Reviewer: APPROVED
 Friction: second task of the run, after T17 (#19). The reviewer's nit (a delta that rounds to zero could print `-0.000`) is fixed and tested.
 Lesson: any command that must not touch the index should dispatch before `get_settings()`/`Assistant` in cli.main, and its test should patch `Assistant` to raise.
+
+## 2026-12-18 - T17 - DONE
+PR: #19 | Cycles: 3 | Checks: pytest 118/118, eval hit@k 0.938 / mrr 0.815, done-check pass, forge_check pass | Reviewer: APPROVED
+Friction: no fix work was due: #13, #15 (doc-assistant) and #17, #20 (forge-lab) are at round 3 (escalated), and forge-lab #29's CONFLICT was already fixed. F9 and F19 have open PRs, so T17 and T18 were the only ready tasks.
+Lesson: the reviewer noted a missing or non-UTF-8 eval file still raises a traceback, and splitlines() also splits on \u2028, which could shift line numbers. Both behave as on main; a later task could make `eval` exit 2 on an unreadable file too.
+
+## 2026-12-20 - T19 - DONE
+PR: #25 | Cycles: 3 | Checks: pytest 167/167, eval hit@k 0.938 / mrr 0.815, done-check pass, forge_check pass | Reviewer: APPROVED
+Friction: first fixed scout PR forge-lab #33 (round 1). forge-lab #20 (F9) is at round 3 and waits for Andrew; forge-lab main has no other ready task until #33 merges.
+Lesson: an existing test that pins the exact set of summary keys must change when a task adds a key on purpose; say so in the PR body so it is not read as editing a test to pass.
+
+## 2026-12-20 - T20 - DONE
+PR: #26 | Cycles: 3 | Checks: pytest 178/178, eval hit@k 0.938 / mrr 0.815, done-check pass, forge_check pass | Reviewer: APPROVED
+Friction: no fix work was due: forge-lab #33's round-1 fixes were already pushed at its current head, doc-assistant #25 (T19) awaits review, and forge-lab #20 is needs-andrew. forge-lab has no ready task on main (F25/F26 sit in scout PR #33), so T21 is this run's second task. test_pipeline.py and test_readme.py pinned the old two-tool list and were updated to three, as the new tool requires.
+Lesson: pin unchanged tool definitions by recording json.dumps(TOOLS, sort_keys=True) from main into the test before editing the module.
+
+## 2026-12-20 - T21 - DONE
+PR: #27 | Cycles: 4 | Checks: pytest 168/168, eval hit@k 0.938 / mrr 0.815, done-check pass, forge_check pass | Reviewer: APPROVED
+Friction: second task of the run, after T20 (#26). As first written, case (5) still passed with prune run before ingest: the moved file's chunks were deleted and re-added under the same ids. Asserting the run's `pruned`, `skipped` and `files` counts made it fail. The reviewer noted that an existing but empty or unmounted folder prunes everything recorded under it, which the task allows.
+Lesson: when a test must catch an ordering bug whose end state is the same, assert the run's own counts or log, not only the final index.
