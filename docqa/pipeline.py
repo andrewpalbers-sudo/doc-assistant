@@ -12,6 +12,7 @@ from .loaders import iter_files, load_file
 from .retrieve import Reranker, retrieve, retrieve_multi
 from .rewrite import needs_rewrite, rewrite_queries
 from .store import Index
+from .superseded import load_pairs_file
 
 
 class Assistant:
@@ -30,7 +31,17 @@ class Assistant:
             self._reranker = Reranker(self.s.rerank_model)
         return self._reranker
 
+    @property
+    def superseded(self) -> dict[str, str]:
+        """Old file name -> replacement file name, as recorded by ingest."""
+        return self.index.superseded
+
     def ingest(self, root: Path, log=print) -> dict:
+        """Index every supported file under `root`; a malformed `supersedes.json` raises SupersedeError first."""
+        pairs = load_pairs_file(Path(root))  # before any document is read
+        if pairs:
+            self.index.add_superseded(pairs)
+            log(f"  recorded {len(pairs)} superseded document pair(s)")
         known = self.index.doc_ids()
         stats = {"files": 0, "skipped": 0, "failed": 0, "pages": 0, "chunks": 0}
         for path in iter_files(Path(root)):
@@ -117,4 +128,4 @@ class Assistant:
         from .answer import answer
 
         hits = self.search(question, client=client, allowed_docs=allowed_docs)
-        return answer(question, hits, self.s.llm_model, client=client)
+        return answer(question, hits, self.s.llm_model, client=client, superseded=self.superseded)
