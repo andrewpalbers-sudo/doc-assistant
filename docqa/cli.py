@@ -4,6 +4,7 @@
   python -m docqa search "refund policy"          (retrieval only, no API cost unless DOCQA_REWRITE=1)
   python -m docqa eval evals/sample.jsonl [--answers [--judge]] [--ablate]
   python -m docqa compare before.json after.json  (diff two `eval --out` files; no index, no model)
+  python -m docqa triage results.json evals/sample.jsonl  (why each miss missed; no index, no model)
   python -m docqa docs                            (list indexed documents)
   python -m docqa mcp                             (MCP server on stdio: search_documents, list_documents, get_page)
 Set DOCQA_REWRITE=1 to rewrite short questions into 2-3 LLM search queries fused with RRF.
@@ -59,6 +60,19 @@ def _compare(before: str, after: str) -> int:
     return code
 
 
+def _triage(results: str, evalset: str) -> int:
+    """Run `triage` without touching the index; return the exit code."""
+    from .triage import TriageError, run_triage
+
+    try:
+        code, report = run_triage(results, evalset)
+    except TriageError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(report)
+    return code
+
+
 def _check_prune(args) -> None:
     """--prune needs an existing folder and no --reset; a mistyped path must never empty the index."""
     if args.reset:
@@ -86,6 +100,8 @@ def main(argv=None):
     sub.add_parser("mcp", help="serve search over the Model Context Protocol (stdio)")
     pc = sub.add_parser("compare", help="list questions fixed, broken or moved between two `eval --out` files")
     pc.add_argument("before"); pc.add_argument("after")
+    pt = sub.add_parser("triage", help="classify each eval miss as low rank, wrong page or wrong doc from an `eval --out` file")
+    pt.add_argument("results"); pt.add_argument("evalset")
     args = p.parse_args(argv)
     if getattr(args, "judge", False) and not args.answers:
         p.error("--judge needs --answers")
@@ -94,6 +110,8 @@ def main(argv=None):
 
     if args.cmd == "compare":
         sys.exit(_compare(args.before, args.after))
+    if args.cmd == "triage":
+        sys.exit(_triage(args.results, args.evalset))
 
     if args.cmd == "ingest" and args.prune:
         _check_prune(args)  # before Assistant(): nothing may change on a bad call
