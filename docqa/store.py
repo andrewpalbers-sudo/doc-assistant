@@ -6,6 +6,7 @@ Files under the index directory:
   meta.json      which embedder built the index (mixing embedders silently breaks search)
   sources.json   resolved file path -> doc id of the text last ingested from it, so an edited
                  file's old version can be removed (indexes built before this file have none)
+  superseded.json old file name -> replacement file name, from the ingested folders' supersedes.json
 """
 from __future__ import annotations
 
@@ -47,6 +48,7 @@ class Index:
         self.chunks: dict[str, Chunk] = {}
         self._load_chunks()
         self.sources: dict[str, str] = self._load_sources()
+        self.superseded: dict[str, str] = self._load_superseded()
         self._bm25 = None
         self._matrix = None  # exact-search cache: (chunk ids, unit-normalized embeddings)
 
@@ -86,6 +88,23 @@ class Index:
         if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
             raise RuntimeError(f"{path} must map file paths to doc ids; re-run ingest with --reset.")
         return data
+
+    def _load_superseded(self) -> dict[str, str]:
+        path = self.dir / "superseded.json"
+        if not path.exists():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as e:
+            raise RuntimeError(f"{path} is not valid JSON ({e}); re-run ingest with --reset.") from e
+        if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
+            raise RuntimeError(f"{path} must map old file names to new ones; re-run ingest with --reset.")
+        return data
+
+    def add_superseded(self, pairs: dict[str, str]) -> None:
+        """Record old -> new file-name pairs; a pair for an old name already recorded replaces it."""
+        self.superseded.update(pairs)
+        self._write_atomic("superseded.json", json.dumps(self.superseded, indent=0, sort_keys=True))
 
     def _write_atomic(self, name: str, text: str) -> None:
         tmp = self.dir / f"{name}.tmp"

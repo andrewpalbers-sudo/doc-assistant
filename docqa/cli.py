@@ -1,5 +1,6 @@
 """Command line:
   python -m docqa ingest <folder> [--reset | --prune]   (--prune: drop chunks of files deleted from <folder>)
+      <folder>/supersedes.json (optional, {"old file name": "new file name"}) marks old sources SUPERSEDED
   python -m docqa ask "What is our refund policy?"
   python -m docqa search "refund policy"          (retrieval only, no API cost unless DOCQA_REWRITE=1)
   python -m docqa eval evals/sample.jsonl [--answers [--judge]] [--ablate]
@@ -83,6 +84,17 @@ def _check_prune(args) -> None:
         sys.exit(2)
 
 
+def _check_supersedes(path: str) -> None:
+    """A malformed supersedes.json exits 2 before the index is opened (or reset) or any document is read."""
+    from .superseded import SupersedeError, load_pairs_file
+
+    try:
+        load_pairs_file(Path(path))
+    except SupersedeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(2)
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252
@@ -115,6 +127,8 @@ def main(argv=None):
 
     if args.cmd == "ingest" and args.prune:
         _check_prune(args)  # before Assistant(): nothing may change on a bad call
+    if args.cmd == "ingest":
+        _check_supersedes(args.path)
     items = _load_eval_items(args.file) if args.cmd == "eval" else []
     s = get_settings()
     a = Assistant(s, reset=getattr(args, "reset", False))
