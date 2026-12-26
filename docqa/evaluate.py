@@ -13,6 +13,8 @@ Retrieval metrics (free, no LLM):
   MRR    mean of 1/rank of the first right passage (rewards ranking it first)
   context_precision  mean share of returned hits that are a right passage (zero hits count as 0);
          per row as `precision`, null for unanswerable questions and left out of the mean
+Each row also records `hits`, the returned hits in rank order as {"doc", "page"}, so
+`python -m docqa triage` can explain a miss without re-running retrieval.
 Answer metrics (with --answers, uses the LLM):
   grounded    answer cites only real sources, or correctly refuses
   keyword     answer contains every expected keyword
@@ -119,7 +121,8 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
         hits = assistant.search(item["question"], client=client, mode=mode)
         rank = next((i for i, h in enumerate(hits, 1) if _is_match(h, item)), None) if answerable else None
         precision = _precision(hits, item) if answerable else None
-        row = {"question": item["question"], "rank": rank, "precision": precision}
+        row = {"question": item["question"], "rank": rank, "precision": precision,
+               "hits": [{"doc": h.chunk.doc_name, "page": h.chunk.page} for h in hits]}
         if answerable:
             hits_at_k.append(rank is not None)
             rr.append(1.0 / rank if rank else 0.0)
