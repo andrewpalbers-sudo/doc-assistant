@@ -64,6 +64,7 @@ def test_default_pair_matches_the_stored_baseline(fixture_sweep):
 def test_every_row_equals_an_independent_run(fixture_sweep, tmp_path):
     printed, rows = fixture_sweep
     assert [(r["chunk_words"], r["overlap_words"]) for r in rows] == [(120, 20), (220, 40), (400, 60)]
+    assert len(printed) == len(rows)
     for line, row in zip(printed, rows):
         chunks, summary = _independent(tmp_path, row["chunk_words"], row["overlap_words"])
         assert row["chunks"] == chunks and line[2] == str(chunks)
@@ -146,6 +147,19 @@ def test_missing_inputs_exit_2_and_build_nothing(capsys, no_build, tmp_path):
         code, out, err = _run(capsys, "--corpus", str(corpus), "--evalset", str(evalset), "--grid", "220:40")
         assert code == 2 and out == ""
         assert message in err
+
+
+def test_missing_out_folder_exits_2_before_building(capsys, no_build, tmp_path):
+    code, out, err = _run(capsys, "--corpus", str(CORPUS), "--evalset", str(EVALSET), "--grid", "220:40",
+                          "--out", str(tmp_path / "no-dir" / "o.json"))
+    assert code == 2 and out == "" and "--out folder" in err
+
+
+def test_query_rewriting_stays_off(capsys, tmp_path, monkeypatch):
+    """DOCQA_REWRITE=1 in the environment must not make the sweep call a model."""
+    monkeypatch.setenv("DOCQA_REWRITE", "1")
+    code, _, _ = _run(capsys, "--corpus", str(_one_page_corpus(tmp_path)), "--evalset", str(EVALSET), "--grid", "220:40")
+    assert code == 0
 
 
 def test_never_touches_data_index(capsys, tmp_path, monkeypatch):

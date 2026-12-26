@@ -4,7 +4,7 @@
       --grid 120:20,220:40,400:60 [--embedder hash] [--out sweep.json]
 
 Each pair is ingested into its own temporary index, the way scripts/eval_gate.py builds one
-(no reranker), and printed as one table row: chunk_words, overlap_words, chunks indexed, hit@k,
+(no reranker, no query rewriting), and printed as one table row: chunk_words, overlap_words, chunks indexed, hit@k,
 MRR and context_precision. `--embedder hash` (the default) is offline; `fastembed` needs the model
 download, so run it on a PC. The whole grid, the corpus and the eval set are checked before any
 index is built: a bad grid or a missing file exits 2. Nothing is written to data/index.
@@ -67,14 +67,14 @@ def _load_inputs(corpus: Path, evalset: Path) -> list[dict]:
         raise SweepError(f"eval set not found: {evalset}")
     try:
         return load_evalset(evalset)
-    except (UnicodeDecodeError, EvalSetError) as e:
+    except (OSError, UnicodeDecodeError, EvalSetError) as e:
         raise SweepError(f"cannot read eval set ({e})") from e
 
 
 def sweep_one(corpus: Path, items: list[dict], chunk: int, overlap: int, embedder: str) -> dict:
     """Build a fresh temporary index for one pair and return its table row."""
     with tempfile.TemporaryDirectory() as tmp:
-        s = Settings(index_dir=Path(tmp) / "idx", embedder=embedder, rerank=False,
+        s = Settings(index_dir=Path(tmp) / "idx", embedder=embedder, rerank=False, rewrite=False,
                      chunk_words=chunk, overlap_words=overlap)
         a = Assistant(s)
         a.ingest(corpus, log=lambda *_: None)
@@ -106,6 +106,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         grid = parse_grid(args.grid)
         items = _load_inputs(args.corpus, args.evalset)
+        if args.out and not args.out.parent.is_dir():
+            raise SweepError(f"--out folder not found: {args.out.parent}")
     except SweepError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
