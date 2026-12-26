@@ -13,6 +13,7 @@ Newest last. Each loop run reads the last 3 entries and the Lessons first.
 - To prove "unchanged when off", leave the old path untouched and diff exact outputs (hit tuples, stats JSON, tool definitions) against main before and after (T3, T8).
 - Test any check over LLM answer text on numbered and bulleted answers, not only prose (T9, T16).
 - A task that adds to an exactly pinned set (summary keys, the MCP tool list) must update that test on purpose: record main's output before editing and say in the PR body that the change is intended, so it is not read as editing a test to pass (T19, T20).
+- A Done check that quotes stored numbers must say what the file stores and who writes it; one that adds a metric or knob must test each value, not just the headline row (Gatekeeper rounds on #28).
 
 ## 2026-12-08 - SETUP - DONE
 Repo created from the Dec 7 build. pytest 8/8. Added the eval gate (frozen corpus, median of 3, floor hit@k 0.75 / mrr 0.54), LOOP.md, TASK.md, CI.
@@ -139,3 +140,19 @@ Lesson: pin unchanged tool definitions by recording json.dumps(TOOLS, sort_keys=
 PR: #27 | Cycles: 4 | Checks: pytest 168/168, eval hit@k 0.938 / mrr 0.815, done-check pass, forge_check pass | Reviewer: APPROVED
 Friction: second task of the run, after T20 (#26). As first written, case (5) still passed with prune run before ingest: the moved file's chunks were deleted and re-added under the same ids. Asserting the run's `pruned`, `skipped` and `files` counts made it fail. The reviewer noted that an existing but empty or unmounted folder prunes everything recorded under it, which the task allows.
 Lesson: when a test must catch an ordering bug whose end state is the same, assert the run's own counts or log, not only the final index.
+
+## 2026-12-24 - SCOUT#28 - FIX
+PR: #28 | Cycles: 1 | Checks: pytest pass, eval gate pass, done-check n/a (task text only), forge_check pass | Reviewer: APPROVED (sonnet, round-1 list vs diff)
+Friction: T22 was tightened rather than split, which the verdict allowed; size stays 2.
+Lesson: A Done check that quotes stored numbers should say what the file stores and who writes it.
+
+## 2026-12-25 - SCOUT#28 - FIX
+PR: #28 | Cycles: 1 | Checks: pytest pass, eval gate pass, done-check n/a (task text only), forge_check pass | Reviewer: NOT APPROVED (220:0 was an exit-2 case), then fixed; APPROVED on task text
+Friction: none; the overlap example (3/4/5 chunks for 220:10/40/100 on a 600-word page) was checked against today's chunker before writing it.
+Lesson: A Done check that adds a metric or knob should test each one by value, not just the headline row.
+
+## 2026-12-25 - SCOUT - DONE
+PR: this scout PR | Cycles: 1 | Checks: forge_check --kind scout | Reviewer: n/a (task text)
+Folded the two scout #28 entries, added T25 and T26 (T22 to T24 were already ready).
+Friction: none.
+Lesson: none
