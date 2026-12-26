@@ -65,7 +65,7 @@ def load_pairs_file(root: Path) -> dict[str, str] | None:
     if not Path(root).is_dir() or not path.is_file():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))  # tolerate a BOM (Windows Notepad)
     except ValueError as e:
         raise SupersedeError(f"{path}: not valid JSON ({e})") from e
     return validate_pairs(data, str(path))

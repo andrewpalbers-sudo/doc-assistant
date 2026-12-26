@@ -310,3 +310,11 @@ def test_fixture_corpus_eval_with_answers_reports_superseded_cited(tmp_path, mon
     assert summary["superseded_cited"] == round(sum(cited) / len(cited), 3)
     assert 0 < summary["superseded_cited"] < 1  # the old policy is the top hit for some questions only
     assert any("SUPERSEDED by Refund_Policy_2026.pdf" in p or "SUPERSEDED\n" in p for p in client.prompts)
+
+
+def test_pairs_file_with_a_bom_is_read(tmp_path):
+    from docqa.superseded import load_pairs_file
+
+    folder = _folder(tmp_path / "docs", pairs=None)
+    (folder / "supersedes.json").write_bytes(b"\xef\xbb\xbf" + json.dumps(PAIRS).encode())
+    assert load_pairs_file(folder) == PAIRS
