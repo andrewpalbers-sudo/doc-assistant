@@ -79,6 +79,15 @@ hybrid beats vector. The rerank-on and rerank-off MRR intervals overlap heavily 
 0.922 [0.812, 1.000] with the reranker, 0.969 [0.906, 1.000] without), so the reranker result is a
 consistent direction across both sets plus one lost question, not a significant effect.
 
+Chunk size is the one retrieval setting not yet measured with real embeddings. `scripts/chunk_sweep.py`
+builds a fresh temporary index for each `chunk_words:overlap_words` pair and prints chunks, hit@k, MRR
+and context precision per pair. It defaults to the offline hash embedder; the real-embedding run is:
+
+```powershell
+# PC-only: downloads the embedding model
+python scripts/chunk_sweep.py --corpus evals/fixture_corpus --evalset evals/sample.jsonl --grid 120:20,220:40,400:60 --embedder fastembed --out sweep.json
+```
+
 What the numbers say:
 
 - **Vector search does most of the work.** Fusing BM25 adds about 0.03 MRR on the sample set and nothing
