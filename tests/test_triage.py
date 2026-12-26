@@ -44,6 +44,7 @@ def no_index(tmp_path, monkeypatch):
         raise AssertionError("triage must not construct Assistant")
 
     monkeypatch.setattr(cli, "Assistant", no_assistant)
+    monkeypatch.setattr(cli, "get_settings", no_assistant)
     monkeypatch.setenv("DOCQA_INDEX_DIR", str(tmp_path / "no-such-index"))
     yield
     assert not (tmp_path / "no-such-index").exists()
