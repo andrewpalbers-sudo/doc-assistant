@@ -79,6 +79,15 @@ hybrid beats vector. The rerank-on and rerank-off MRR intervals overlap heavily 
 0.922 [0.812, 1.000] with the reranker, 0.969 [0.906, 1.000] without), so the reranker result is a
 consistent direction across both sets plus one lost question, not a significant effect.
 
+Chunk size is the one retrieval setting not yet measured with real embeddings. `scripts/chunk_sweep.py`
+builds a fresh temporary index for each `chunk_words:overlap_words` pair and prints chunks, hit@k, MRR
+and context precision per pair. It defaults to the offline hash embedder; the real-embedding run is:
+
+```powershell
+# PC-only: downloads the embedding model
+python scripts/chunk_sweep.py --corpus evals/fixture_corpus --evalset evals/sample.jsonl --grid 120:20,220:40,400:60 --embedder fastembed --out sweep.json
+```
+
 What the numbers say:
 
 - **Vector search does most of the work.** Fusing BM25 adds about 0.03 MRR on the sample set and nothing
@@ -162,6 +171,14 @@ path still has that text. A file that still exists but fails to load keeps its c
 folder are never touched, and documents from indexes built before paths were recorded are never pruned.
 `--prune` needs an existing folder and cannot be combined with `--reset`.
 
+Old versions can be marked as replaced: put `supersedes.json` at the root of the folder you ingest, mapping an
+old file name to its replacement, e.g. `{"Return_Policy_2023_OLD.pdf": "Refund_Policy_2026.pdf"}`. The pairs
+are kept in the index (`superseded.json`; a later ingest replaces the pair for the same old name, `--reset`
+clears them). The model then sees `SUPERSEDED by <new name>` on an old source, or just `SUPERSEDED` when the
+replacement is not among the passages it was shown (so `allowed_docs` never leaks an out-of-scope file name).
+A malformed file (not an object, a non-string or path name, a file superseding itself, a cycle) stops `ingest`
+with exit code 2 before anything is read or changed.
+
 ## Flags and settings
 
 | Command or setting | What it does |
@@ -171,7 +188,7 @@ folder are never touched, and documents from indexes built before paths were rec
 | `ask "<question>"` | Answer with citations; warns on invented citations, ungrounded answers and unsupported numbers |
 | `search "<query>" [-k N]` | Retrieval only, no API call (unless `DOCQA_REWRITE=1`) |
 | `eval <file>` | hit@6, MRR and context precision (share of returned hits that are a right passage) over a JSONL eval set |
-| `eval <file> --answers` | Also generates answers: grounded share, keyword share, refusal rate on unanswerable questions, and `numbers` (share of answers with no unsupported figure) |
+| `eval <file> --answers` | Also generates answers: grounded share, keyword share, refusal rate on unanswerable questions, `numbers` (share of answers with no unsupported figure) and `superseded_cited` (share of answerable questions whose answer cites a SUPERSEDED file) |
 | `eval <file> --answers --judge` | Second LLM call grades each answer SUPPORTED / PARTIAL / UNSUPPORTED against its cited passages; reports the share SUPPORTED |
 | `eval <file> --ablate` | Markdown table of vector-only, keyword-only and hybrid retrieval on the same index |
 | `eval <file> --out results.json` | Write the full results as JSON |

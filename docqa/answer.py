@@ -8,10 +8,12 @@ Each citation maps back to a file name, page number and the exact passage.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from .grounding import cited_numbers, unsupported_numbers
 from .retrieve import Hit
+from .superseded import marker, superseded_names
 
 NOT_FOUND = "The documents don't cover this."
 
@@ -40,15 +42,20 @@ class Answer:
     invalid_citations: list[int] = field(default_factory=list)
     hits: list[Hit] = field(default_factory=list)
     unsupported_numbers: list[str] = field(default_factory=list)
+    cites_superseded: list[str] = field(default_factory=list)  # old file names among the citations
 
     @property
     def grounded(self) -> bool:
         return self.text.strip() == NOT_FOUND or (bool(self.citations) and not self.invalid_citations)
 
 
-def format_sources(hits: list[Hit]) -> str:
+def format_sources(hits: list[Hit], superseded: Mapping[str, str] | None = None) -> str:
+    """Numbered sources for the prompt; an old file in `superseded` (old -> new name) is marked SUPERSEDED."""
+    names = [h.chunk.doc_name for h in hits]
     return "\n\n".join(
-        f"[{i}] (file: {h.chunk.doc_name}, page {h.chunk.page})\n{h.chunk.text}" for i, h in enumerate(hits, 1)
+        f"[{i}] (file: {h.chunk.doc_name}, page {h.chunk.page}){marker(h.chunk.doc_name, superseded, names)}\n"
+        f"{h.chunk.text}"
+        for i, h in enumerate(hits, 1)
     )
 
 
@@ -60,7 +67,8 @@ def parse_citations(text: str, hits: list[Hit]) -> tuple[list[Citation], list[in
     return cites, invalid
 
 
-def answer(question: str, hits: list[Hit], model: str, client=None, max_tokens: int = 700) -> Answer:
+def answer(question: str, hits: list[Hit], model: str, client=None, max_tokens: int = 700,
+           superseded: Mapping[str, str] | None = None) -> Answer:
     if not hits:
         return Answer(question, NOT_FOUND)
     if client is None:
@@ -71,9 +79,10 @@ def answer(question: str, hits: list[Hit], model: str, client=None, max_tokens: 
         model=model,
         max_tokens=max_tokens,
         system=SYSTEM,
-        messages=[{"role": "user", "content": f"Sources:\n\n{format_sources(hits)}\n\nQuestion: {question}"}],
+        messages=[{"role": "user", "content": f"Sources:\n\n{format_sources(hits, superseded)}\n\nQuestion: {question}"}],
     )
     text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
     cites, invalid = parse_citations(text, hits)
     numbers = [] if text == NOT_FOUND else unsupported_numbers(text, {c.n: c.passage for c in cites})
-    return Answer(question, text, cites, invalid, hits, numbers)
+    old = superseded_names((c.doc_name for c in cites), superseded)
+    return Answer(question, text, cites, invalid, hits, numbers, old)

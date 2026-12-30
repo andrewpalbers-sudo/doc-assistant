@@ -8,12 +8,12 @@ Newest last. Each loop run reads the last 3 entries and the Lessons first.
 - Build PRs never edit TASK.md or PROGRESS.md; the run entry goes in one new file, `progress/<date>-<ID>.md` (Gatekeeper rejected #3 and #4 for this).
 - Before writing the Done-check test, run it against the old code; if it already passes, find the real gap and test that too (T4, Gatekeeper note on #4).
 - A chunking, overlap or truncation rule that treats one structure specially must handle every paragraph in the chunk, not only the last (Gatekeeper rejection of #4).
-- Doc ids hash the file name plus text. A filter or delete keyed on a name or id must be tested with two same-named files in different folders, with identical text shared by two paths, and with a file that moves (T5, T15).
+- Doc ids hash the file name plus text. A filter or delete keyed on a name or id must be tested with two same-named files in different folders, with identical text shared by two paths, and with a file that moves (T5, T15), and with a name that only contains the old one, such as `xa_old.txt` (T5, T15, T22).
 - A PR must not touch a protected path (eval_gate, baseline) even for a one-word safety pin; put the safety in the code's default and note the pin for Andrew (Gatekeeper rejection of #3).
 - To prove "unchanged when off", leave the old path untouched and diff exact outputs (hit tuples, stats JSON, tool definitions) against main before and after (T3, T8).
 - Test any check over LLM answer text on numbered and bulleted answers, not only prose (T9, T16).
 - A task that adds to an exactly pinned set (summary keys, the MCP tool list) must update that test on purpose: record main's output before editing and say in the PR body that the change is intended, so it is not read as editing a test to pass (T19, T20).
-- A Done check that quotes stored numbers must say what the file stores and who writes it; one that adds a metric or knob must test each value, not just the headline row (Gatekeeper rounds on #28).
+- Scout Done checks: when they quote stored numbers, say what the file stores and who writes it; test each new metric or knob by value, not only the headline row; list every exit-2 case (Gatekeeper rejections of scout PRs #28 and #29).
 
 ## 2026-12-08 - SETUP - DONE
 Repo created from the Dec 7 build. pytest 8/8. Added the eval gate (frozen corpus, median of 3, floor hit@k 0.75 / mrr 0.54), LOOP.md, TASK.md, CI.
@@ -155,4 +155,27 @@ Lesson: A Done check that adds a metric or knob should test each one by value, n
 PR: this scout PR | Cycles: 1 | Checks: forge_check --kind scout | Reviewer: n/a (task text)
 Folded the two scout #28 entries, added T25 and T26 (T22 to T24 were already ready).
 Friction: none.
+Lesson: none
+
+## 2026-12-26 - T22 - DONE
+PR: #32 | Cycles: 4 | Checks: pytest 238/238, eval hit@k 0.938 / mrr 0.815, done-check pass, forge_check pass | Reviewer: APPROVED
+Friction: the only ready task tonight; every other task in both TASK.md files is merged or has an open PR (F9 is needs-andrew). The task said the summary-keys test would change, but that test covers eval without --answers, and those keys stay the same.
+Lesson: When marking or filtering by file name, match the exact doc_name and test a name that only contains the old one (xa_old.txt).
+
+## 2026-12-26 - T23 - DONE
+PR: #30 | Cycles: 2 | Checks: tests 217/217, eval gate pass, done-check pass, forge_check pass | Reviewer: APPROVED (sonnet; after it, tests also forbid `get_settings`)
+`eval --out` rows carry `hits`; `python -m docqa triage results.json evalset.jsonl` sorts each answerable question into FOUND_TOP / LOW_RANK / WRONG_PAGE / WRONG_DOC. On `evals/hard.jsonl` with the hash embedder: 9 / 4 / 0 / 3, 4 skipped.
+Friction: no PR was fixable (every CHANGES REQUESTED PR is at round 3 and escalated). forge-lab #20 has a later non-verdict comment ("Fix for round 4 ...") asking for a code change; ignored, since only Gatekeeper verdicts are acted on. Three ready tasks tied at 11, all in doc-assistant; took T23 (one-night size) first. No existing test pinned the exact row keys, so none changed.
+Lesson: none
+
+## 2026-12-26 - T24 - DONE
+PR: #31 | Cycles: 4 | Checks: tests 222/222, eval gate pass, done-check pass, forge_check pass | Reviewer: APPROVED (sonnet; after it, query rewriting is pinned off, a missing --out folder exits 2 before building, and the row-count check was added)
+`scripts/chunk_sweep.py` on the fixture corpus, hash embedder: 120:20 -> 614 chunks, hit@k 1.000, mrr 0.825; 220:40 -> 554, 0.938, 0.815 (the baseline); 400:60 -> 538, 0.938, 0.846. The real-embedding run is PC-only.
+Friction: second task this run (T23 first). The Done check's 600-word page must stay under the .txt pseudo-page size (3000 chars) or the loader splits it and the 3/4/5 counts become 4/4/5; the test uses 2-character words. A grid pair such as `-5:2` must be passed as `--grid=-5:2` or argparse reads it as an option.
+Lesson: A test fixture that feeds a loader must fit that loader's page or size limits, or it tests a different shape than the task describes.
+
+## 2026-12-29 - SCOUT - DONE
+PR: this scout PR | Cycles: 1 | Checks: forge_check --kind scout, pytest | Reviewer: n/a (task text)
+Folded 5 progress files, marked T22-T24 done, added T27 and T28, promoted one Scout lesson. Scout PR #29 (T25, T26) is still at round 3 with `needs-andrew`, so those two stay off main until Andrew decides; T27 and T28 keep the queue stocked.
+Friction: only two new doc-assistant tasks this run: the 6-per-run cap was shared with forge-lab, which had no ready task at all.
 Lesson: none

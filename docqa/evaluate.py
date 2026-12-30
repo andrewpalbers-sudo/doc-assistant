@@ -13,11 +13,15 @@ Retrieval metrics (free, no LLM):
   MRR    mean of 1/rank of the first right passage (rewards ranking it first)
   context_precision  mean share of returned hits that are a right passage (zero hits count as 0);
          per row as `precision`, null for unanswerable questions and left out of the mean
+Each row also records `hits`, the returned hits in rank order as {"doc", "page"}, so
+`python -m docqa triage` can explain a miss without re-running retrieval.
 Answer metrics (with --answers, uses the LLM):
   grounded    answer cites only real sources, or correctly refuses
   keyword     answer contains every expected keyword
   refusal     unanswerable questions answered with the refusal sentence
   numbers     share of non-refusal answers whose every number is in a passage its sentence cites
+  superseded_cited  share of answerable questions whose answer cites a SUPERSEDED file (lower is
+              better); per row as `cites_superseded`; null with no answerable questions
 Ablation (with --ablate, free): hit@k and MRR for vector-only, keyword-only and hybrid retrieval
 on the same index, printed as a Markdown table, to show what each component adds.
 Faithfulness (with --answers --judge, a second LLM call per non-refusal answer):
@@ -119,7 +123,8 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
         hits = assistant.search(item["question"], client=client, mode=mode)
         rank = next((i for i, h in enumerate(hits, 1) if _is_match(h, item)), None) if answerable else None
         precision = _precision(hits, item) if answerable else None
-        row = {"question": item["question"], "rank": rank, "precision": precision}
+        row = {"question": item["question"], "rank": rank, "precision": precision,
+               "hits": [{"doc": h.chunk.doc_name, "page": h.chunk.page} for h in hits]}
         if answerable:
             hits_at_k.append(rank is not None)
             rr.append(1.0 / rank if rank else 0.0)
@@ -127,13 +132,15 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
         if with_answers:
             from .answer import answer
 
-            ans = answer(item["question"], hits, assistant.s.llm_model, client=client)
+            ans = answer(item["question"], hits, assistant.s.llm_model, client=client,
+                         superseded=getattr(assistant, "superseded", None))
             row["grounded"] = ans.grounded
             row["refused"] = ans.text.strip() == NOT_FOUND
             kws = item.get("keywords", [])
             row["keyword"] = all(k.lower() in ans.text.lower() for k in kws) if answerable else None
             row["answer"] = ans.text
             row["unsupported_numbers"] = ans.unsupported_numbers
+            row["cites_superseded"] = bool(ans.cites_superseded)
             if judge:
                 row.update(_judge_row(ans, assistant.s.llm_model, client))
         rows.append(row)
@@ -151,6 +158,7 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
         summary["keyword"] = round(sum(bool(r["keyword"]) for r in ans_rows) / len(ans_rows), 3) if ans_rows else None
         summary["refusal"] = round(sum(r["refused"] for r in un_rows) / len(un_rows), 3) if un_rows else None
         summary["numbers"] = _numbers_share(rows)
+        summary["superseded_cited"] = _mean([float(r["cites_superseded"]) for r in ans_rows])
     if with_answers and judge:
         summary.update(_judge_summary(rows))
     return {"summary": summary, "rows": rows}
