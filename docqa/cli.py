@@ -21,6 +21,8 @@ from pathlib import Path
 from .config import get_settings
 from .pipeline import Assistant
 
+TRUNCATED_NOTE = "(cut off at the token limit; the answer may be incomplete)"
+
 
 def _print_hits(hits):
     for i, h in enumerate(hits, 1):
@@ -161,6 +163,8 @@ def main(argv=None):
             print("  WARNING: answer is not grounded in the sources")
         if ans.unsupported_numbers:
             print(f"  WARNING: numbers not found in the passages their sentence cites: {ans.unsupported_numbers}")
+        if ans.truncated:
+            print(TRUNCATED_NOTE)
     elif args.cmd == "eval":
         from .evaluate import run_eval
 
