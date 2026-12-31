@@ -1,0 +1,7 @@
+
+The late fee is due after day 5 [1]. See [2].
+
+Sources:
+  [1] Cascade_Textile_MSA.txt, page 3: "Store operations: teams should review opening checklists and cash drawer counts at the start of each period. Store leads record [...]"
+  [2] Employee_Handbook_2026.docx, page 6: "at the start of each period. Store leads record exceptions in the weekly report, and regional managers follow up within 9 business [...]"
+  WARNING: numbers not found in the passages their sentence cites: ['5']

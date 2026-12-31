@@ -43,6 +43,7 @@ class Answer:
     hits: list[Hit] = field(default_factory=list)
     unsupported_numbers: list[str] = field(default_factory=list)
     cites_superseded: list[str] = field(default_factory=list)  # old file names among the citations
+    truncated: bool = False  # the model stopped at max_tokens, so the text may be cut off
     input_tokens: int | None = None  # from the reply's usage; None unless both counts are valid
     output_tokens: int | None = None
 
@@ -99,4 +100,12 @@ def answer(question: str, hits: list[Hit], model: str, client=None, max_tokens: 
     cites, invalid = parse_citations(text, hits)
     numbers = [] if text == NOT_FOUND else unsupported_numbers(text, {c.n: c.passage for c in cites})
     old = superseded_names((c.doc_name for c in cites), superseded)
-    return Answer(question, text, cites, invalid, hits, numbers, old, *read_usage(msg))
+    input_tokens, output_tokens = read_usage(msg)
+    return Answer(question, text, cites, invalid, hits, numbers, old, stopped_at_limit(msg),
+                  input_tokens=input_tokens, output_tokens=output_tokens)
+
+
+def stopped_at_limit(msg) -> bool:
+    """True only when the reply's stop_reason is exactly "max_tokens" (absent or anything else: False)."""
+    reason = getattr(msg, "stop_reason", None)
+    return isinstance(reason, str) and reason == "max_tokens"

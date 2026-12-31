@@ -1,0 +1,718 @@
+{
+  "summary": {
+    "questions": 19,
+    "hit@k": 0.938,
+    "mrr": 0.815,
+    "context_precision": 0.354,
+    "grounded": 1.0,
+    "keyword": 0.0,
+    "refusal": 0.0,
+    "numbers": 1.0,
+    "superseded_cited": 0.0
+  },
+  "rows": [
+    {
+      "question": "What is our refund policy?",
+      "rank": 3,
+      "precision": 0.16666666666666666,
+      "hits": [
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 1
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 5
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 4
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 7
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 2
+        },
+        {
+          "doc": "infosec_policy.md",
+          "page": 1
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "How long do customers have to return an item for a full refund?",
+      "rank": 1,
+      "precision": 0.16666666666666666,
+      "hits": [
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 4
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 2
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 5
+        },
+        {
+          "doc": "shipping_faq.html",
+          "page": 1
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 1
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 4
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "How quickly are refunds issued after we receive a return?",
+      "rank": 2,
+      "precision": 0.16666666666666666,
+      "hits": [
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 6
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 4
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 5
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 1
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 2
+        },
+        {
+          "doc": "Q3_2026_Board_Memo.pdf",
+          "page": 3
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "Can customers return clearance items or gift cards?",
+      "rank": 1,
+      "precision": 0.16666666666666666,
+      "hits": [
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 5
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 1
+        },
+        {
+          "doc": "Q3_2026_Board_Memo.pdf",
+          "page": 3
+        },
+        {
+          "doc": "Region_08_Operations_Manual.pdf",
+          "page": 7
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 2
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 7
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "How much is the return label fee for non-members?",
+      "rank": 1,
+      "precision": 0.16666666666666666,
+      "hits": [
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 5
+        },
+        {
+          "doc": "shipping_faq.html",
+          "page": 1
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 1
+        },
+        {
+          "doc": "Region_05_Operations_Manual.pdf",
+          "page": 34
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 2
+        },
+        {
+          "doc": "infosec_policy.md",
+          "page": 1
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "Is there a holiday return extension?",
+      "rank": 5,
+      "precision": 0.16666666666666666,
+      "hits": [
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 2
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 1
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 4
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 4
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 7
+        },
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 4
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "How much PTO do full-time employees accrue?",
+      "rank": 1,
+      "precision": 0.5,
+      "hits": [
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 4
+        },
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 6
+        },
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 6
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 3
+        },
+        {
+          "doc": "Region_01_Operations_Manual.pdf",
+          "page": 24
+        },
+        {
+          "doc": "Region_07_Operations_Manual.pdf",
+          "page": 36
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "How many weeks of paid parental leave do we offer?",
+      "rank": 1,
+      "precision": 0.5,
+      "hits": [
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 6
+        },
+        {
+          "doc": "shipping_faq.html",
+          "page": 1
+        },
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 4
+        },
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 9
+        },
+        {
+          "doc": "infosec_policy.md",
+          "page": 1
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 4
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "What is the daily meal limit when traveling for work?",
+      "rank": 1,
+      "precision": 0.16666666666666666,
+      "hits": [
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 7
+        },
+        {
+          "doc": "shipping_faq.html",
+          "page": 1
+        },
+        {
+          "doc": "Region_08_Operations_Manual.pdf",
+          "page": 27
+        },
+        {
+          "doc": "Region_04_Operations_Manual.pdf",
+          "page": 11
+        },
+        {
+          "doc": "Region_03_Operations_Manual.pdf",
+          "page": 35
+        },
+        {
+          "doc": "Region_09_Operations_Manual.pdf",
+          "page": 32
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "What is the 401(k) match?",
+      "rank": 1,
+      "precision": 0.6666666666666666,
+      "hits": [
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 9
+        },
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 7
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 4
+        },
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 5
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 2
+        },
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 1
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "What is the minimum password length?",
+      "rank": null,
+      "precision": 0.0,
+      "hits": [
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 4
+        },
+        {
+          "doc": "Region_03_Operations_Manual.pdf",
+          "page": 2
+        },
+        {
+          "doc": "Region_03_Operations_Manual.pdf",
+          "page": 25
+        },
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 7
+        },
+        {
+          "doc": "Region_07_Operations_Manual.pdf",
+          "page": 26
+        },
+        {
+          "doc": "Region_08_Operations_Manual.pdf",
+          "page": 29
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "How fast must a lost laptop be reported?",
+      "rank": 1,
+      "precision": 0.16666666666666666,
+      "hits": [
+        {
+          "doc": "infosec_policy.md",
+          "page": 1
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 5
+        },
+        {
+          "doc": "shipping_faq.html",
+          "page": 1
+        },
+        {
+          "doc": "Region_09_Operations_Manual.pdf",
+          "page": 46
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 3
+        },
+        {
+          "doc": "Region_10_Operations_Manual.pdf",
+          "page": 20
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "Do we ship to Australia?",
+      "rank": 1,
+      "precision": 0.5,
+      "hits": [
+        {
+          "doc": "shipping_faq.html",
+          "page": 1
+        },
+        {
+          "doc": "shipping_faq.html",
+          "page": 1
+        },
+        {
+          "doc": "infosec_policy.md",
+          "page": 1
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 1
+        },
+        {
+          "doc": "shipping_faq.html",
+          "page": 1
+        },
+        {
+          "doc": "Q3_2026_Board_Memo.pdf",
+          "page": 3
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "What are the payment terms with Cascade Textile Mills?",
+      "rank": 1,
+      "precision": 1.0,
+      "hits": [
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 1
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 3
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 5
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 2
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 2
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 1
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "How much notice is needed to terminate the Cascade supply agreement?",
+      "rank": 1,
+      "precision": 1.0,
+      "hits": [
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 1
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 3
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 1
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 3
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 2
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 1
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "What was Q3 2026 revenue and how did the return rate change?",
+      "rank": 1,
+      "precision": 0.16666666666666666,
+      "hits": [
+        {
+          "doc": "Q3_2026_Board_Memo.pdf",
+          "page": 3
+        },
+        {
+          "doc": "Q3_2026_Board_Memo.pdf",
+          "page": 1
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 1
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 5
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 6
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 4
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": false,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "What is the company's stock ticker symbol?",
+      "rank": null,
+      "precision": null,
+      "hits": [
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 4
+        },
+        {
+          "doc": "Region_09_Operations_Manual.pdf",
+          "page": 32
+        },
+        {
+          "doc": "Employee_Handbook_2026.docx",
+          "page": 4
+        },
+        {
+          "doc": "Region_05_Operations_Manual.pdf",
+          "page": 12
+        },
+        {
+          "doc": "Region_04_Operations_Manual.pdf",
+          "page": 27
+        },
+        {
+          "doc": "Region_05_Operations_Manual.pdf",
+          "page": 24
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": null,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "Who is the CEO of Cascade Textile Mills?",
+      "rank": null,
+      "precision": null,
+      "hits": [
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 5
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 1
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 1
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 1
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 4
+        },
+        {
+          "doc": "Cascade_Textile_MSA.txt",
+          "page": 4
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": null,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    },
+    {
+      "question": "What is our policy on bringing dogs to the office?",
+      "rank": null,
+      "precision": null,
+      "hits": [
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 1
+        },
+        {
+          "doc": "infosec_policy.md",
+          "page": 1
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 4
+        },
+        {
+          "doc": "Return_Policy_2023_OLD.pdf",
+          "page": 3
+        },
+        {
+          "doc": "infosec_policy.md",
+          "page": 1
+        },
+        {
+          "doc": "Refund_Policy_2026.pdf",
+          "page": 9
+        }
+      ],
+      "grounded": true,
+      "refused": false,
+      "keyword": null,
+      "answer": "Per policy [1].",
+      "unsupported_numbers": [],
+      "cites_superseded": false
+    }
+  ]
+}
