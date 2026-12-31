@@ -43,6 +43,8 @@ class Answer:
     hits: list[Hit] = field(default_factory=list)
     unsupported_numbers: list[str] = field(default_factory=list)
     cites_superseded: list[str] = field(default_factory=list)  # old file names among the citations
+    input_tokens: int | None = None  # from the reply's usage; None unless both counts are valid
+    output_tokens: int | None = None
 
     @property
     def grounded(self) -> bool:
@@ -67,6 +69,18 @@ def parse_citations(text: str, hits: list[Hit]) -> tuple[list[Citation], list[in
     return cites, invalid
 
 
+def _count(value) -> int | None:
+    """A token count is a non-negative int; bools and anything else are not."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def read_usage(msg) -> tuple[int | None, int | None]:
+    """(input_tokens, output_tokens) from a reply's `usage`, or (None, None) unless both are valid."""
+    usage = getattr(msg, "usage", None)
+    pair = (_count(getattr(usage, "input_tokens", None)), _count(getattr(usage, "output_tokens", None)))
+    return pair if None not in pair else (None, None)
+
+
 def answer(question: str, hits: list[Hit], model: str, client=None, max_tokens: int = 700,
            superseded: Mapping[str, str] | None = None) -> Answer:
     if not hits:
@@ -85,4 +99,4 @@ def answer(question: str, hits: list[Hit], model: str, client=None, max_tokens: 
     cites, invalid = parse_citations(text, hits)
     numbers = [] if text == NOT_FOUND else unsupported_numbers(text, {c.n: c.passage for c in cites})
     old = superseded_names((c.doc_name for c in cites), superseded)
-    return Answer(question, text, cites, invalid, hits, numbers, old)
+    return Answer(question, text, cites, invalid, hits, numbers, old, *read_usage(msg))

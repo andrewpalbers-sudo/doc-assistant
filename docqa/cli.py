@@ -3,7 +3,7 @@
       <folder>/supersedes.json (optional, {"old file name": "new file name"}) marks old sources SUPERSEDED
   python -m docqa ask "What is our refund policy?"
   python -m docqa search "refund policy"          (retrieval only, no API cost unless DOCQA_REWRITE=1)
-  python -m docqa eval evals/sample.jsonl [--answers [--judge]] [--ablate]
+  python -m docqa eval evals/sample.jsonl [--answers [--judge] [--usage]] [--ablate]
   python -m docqa compare before.json after.json  (diff two `eval --out` files; no index, no model)
   python -m docqa triage results.json evals/sample.jsonl  (why each miss missed; no index, no model)
   python -m docqa docs                            (list indexed documents)
@@ -106,6 +106,8 @@ def main(argv=None):
     ps = sub.add_parser("search"); ps.add_argument("query"); ps.add_argument("-k", type=int, default=6)
     pe = sub.add_parser("eval"); pe.add_argument("file"); pe.add_argument("--answers", action="store_true")
     pe.add_argument("--judge", action="store_true", help="with --answers: grade each answer against its cited passages")
+    pe.add_argument("--usage", action="store_true",
+                    help="with --answers: print answer-call token totals (judge and query-rewrite calls not counted)")
     pe.add_argument("--ablate", action="store_true", help="compare vector-only, keyword-only and hybrid retrieval")
     pe.add_argument("--out", help="write full results JSON here (with --ablate: {\"ablation\": [per-mode summaries]})")
     sub.add_parser("docs")
@@ -117,6 +119,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     if getattr(args, "judge", False) and not args.answers:
         p.error("--judge needs --answers")
+    if getattr(args, "usage", False) and not args.answers:
+        p.error("--usage needs --answers")
     if getattr(args, "ablate", False) and args.answers:
         p.error("--ablate measures retrieval only; drop --answers")
 
@@ -162,13 +166,14 @@ def main(argv=None):
         if ans.unsupported_numbers:
             print(f"  WARNING: numbers not found in the passages their sentence cites: {ans.unsupported_numbers}")
     elif args.cmd == "eval":
-        from .evaluate import run_eval
+        from .evaluate import run_eval, usage_line
 
         if args.ablate:
             _print_ablation(a, items, s.top_k, args.out)
             return
         unanswerable = {i["question"] for i in items if not i.get("answerable", True)}
-        res = run_eval(a, items, with_answers=args.answers, judge=args.judge)
+        answers: list = []
+        res = run_eval(a, items, with_answers=args.answers, judge=args.judge, answers=answers)
         for r in res["rows"]:
             mark = "n/a" if r.get("rank") is None and r["question"] in unanswerable else ("MISS" if r["rank"] is None else f"#{r['rank']}")
             verdict = f"  [{r['verdict'] or 'NO VERDICT'}]" if r.get("judged") else ""
@@ -176,6 +181,8 @@ def main(argv=None):
         print(json.dumps(res["summary"], indent=2))
         if args.out:
             Path(args.out).write_text(json.dumps(res, indent=2), encoding="utf-8")
+        if args.usage:
+            print(usage_line(answers))
 
 
 if __name__ == "__main__":
