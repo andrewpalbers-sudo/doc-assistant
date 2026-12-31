@@ -1,0 +1,30 @@
+   #3  What is our refund policy?
+   #1  How long do customers have to return an item for a full refund?
+   #2  How quickly are refunds issued after we receive a return?
+   #1  Can customers return clearance items or gift cards?
+   #1  How much is the return label fee for non-members?
+   #5  Is there a holiday return extension?
+   #1  How much PTO do full-time employees accrue?
+   #1  How many weeks of paid parental leave do we offer?
+   #1  What is the daily meal limit when traveling for work?
+   #1  What is the 401(k) match?
+ MISS  What is the minimum password length?
+   #1  How fast must a lost laptop be reported?
+   #1  Do we ship to Australia?
+   #1  What are the payment terms with Cascade Textile Mills?
+   #1  How much notice is needed to terminate the Cascade supply agreement?
+   #1  What was Q3 2026 revenue and how did the return rate change?
+  n/a  What is the company's stock ticker symbol?
+  n/a  Who is the CEO of Cascade Textile Mills?
+  n/a  What is our policy on bringing dogs to the office?
+{
+  "questions": 19,
+  "hit@k": 0.938,
+  "mrr": 0.815,
+  "context_precision": 0.354,
+  "grounded": 1.0,
+  "keyword": 0.0,
+  "refusal": 0.0,
+  "numbers": 1.0,
+  "superseded_cited": 0.0
+}
