@@ -151,6 +151,12 @@ PR: #28 | Cycles: 1 | Checks: pytest pass, eval gate pass, done-check n/a (task 
 Friction: none; the overlap example (3/4/5 chunks for 220:10/40/100 on a 600-word page) was checked against today's chunker before writing it.
 Lesson: A Done check that adds a metric or knob should test each one by value, not just the headline row.
 
+## 2026-12-25 - SCOUT - DONE
+PR: this scout PR | Cycles: 1 | Checks: forge_check --kind scout | Reviewer: n/a (task text)
+Folded the two scout #28 entries, added T25 and T26 (T22 to T24 were already ready).
+Friction: none.
+Lesson: none
+
 ## 2026-12-26 - T22 - DONE
 PR: #32 | Cycles: 4 | Checks: pytest 238/238, eval hit@k 0.938 / mrr 0.815, done-check pass, forge_check pass | Reviewer: APPROVED
 Friction: the only ready task tonight; every other task in both TASK.md files is merged or has an open PR (F9 is needs-andrew). The task said the summary-keys test would change, but that test covers eval without --answers, and those keys stay the same.
