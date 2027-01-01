@@ -115,8 +115,17 @@ def _numbers_share(rows: list[dict]) -> float | None:
     return round(sum(not r["unsupported_numbers"] for r in claims) / len(claims), 3) if claims else None
 
 
+def usage_line(answers: list) -> str:
+    """One line totalling answer-call tokens; an answer with no hits made no call and is skipped."""
+    calls = [a for a in answers if a.hits]
+    counted = [a for a in calls if a.input_tokens is not None]
+    return (f"usage: calls={len(calls)} input_tokens={sum(a.input_tokens for a in counted)} "
+            f"output_tokens={sum(a.output_tokens for a in counted)} unreported={len(calls) - len(counted)}")
+
+
 def run_eval(assistant, items: list[dict], with_answers: bool = False, client=None, judge: bool = False,
-             mode: str = "hybrid") -> dict:
+             mode: str = "hybrid", answers: list | None = None) -> dict:
+    """`answers`, if given, collects each Answer (for usage totals) without changing the result."""
     rows, hits_at_k, rr, precisions = [], [], [], []
     for item in items:
         answerable = item.get("answerable", True)
@@ -134,6 +143,8 @@ def run_eval(assistant, items: list[dict], with_answers: bool = False, client=No
 
             ans = answer(item["question"], hits, assistant.s.llm_model, client=client,
                          superseded=getattr(assistant, "superseded", None))
+            if answers is not None:
+                answers.append(ans)
             row["grounded"] = ans.grounded
             row["refused"] = ans.text.strip() == NOT_FOUND
             kws = item.get("keywords", [])
