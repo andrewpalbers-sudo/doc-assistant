@@ -14,6 +14,7 @@ Newest last. Each loop run reads the last 3 entries and the Lessons first.
 - Test any check over LLM answer text on numbered and bulleted answers, not only prose (T9, T16).
 - A task that adds to an exactly pinned set (summary keys, the MCP tool list) must update that test on purpose: record main's output before editing and say in the PR body that the change is intended, so it is not read as editing a test to pass (T19, T20).
 - Scout Done checks: when they quote stored numbers, say what the file stores and who writes it; test each new metric or knob by value, not only the headline row; list every exit-2 case (Gatekeeper rejections of scout PRs #28 and #29).
+- To prove "byte-identical to main", run one fake-client script on main before editing, record its stdout and `--out` files (golden file), then `cmp` them with the branch's output with the change both off and on (T27, T28).
 
 ## 2026-12-08 - SETUP - DONE
 Repo created from the Dec 7 build. pytest 8/8. Added the eval gate (frozen corpus, median of 3, floor hit@k 0.75 / mrr 0.54), LOOP.md, TASK.md, CI.
@@ -172,4 +173,25 @@ Lesson: A test fixture that feeds a loader must fit that loader's page or size l
 PR: this scout PR | Cycles: 1 | Checks: forge_check --kind scout, pytest | Reviewer: n/a (task text)
 Folded 5 progress files, marked T22-T24 done, added T27 and T28, promoted one Scout lesson. Scout PR #29 (T25, T26) is still at round 3 with `needs-andrew`, so those two stay off main until Andrew decides; T27 and T28 keep the queue stocked.
 Friction: only two new doc-assistant tasks this run: the 6-per-run cap was shared with forge-lab, which had no ready task at all.
+Lesson: none
+
+## 2026-12-31 - T27 - DONE
+PR: #34 | Cycles: 3 | Checks: tests 292/292, eval gate pass (hit@k 0.938, mrr 0.815), done-check pass, forge_check pass | Reviewer: APPROVED (sonnet, blind)
+Friction: Byte-identity with main needs main's output; it was recorded from a worktree of origin/main with the same fake client and pinned in tests/golden_t27/.
+Lesson: For "byte-identical to main" checks, record main's output once into a golden file before editing, then test the branch against it with the change both off and on.
+
+## 2026-12-31 - T28 - DONE
+PR: see [loop] T28 | Cycles: 3 | Checks: pytest 304/304, eval hit@k 0.938 / mrr 0.815, done-check pass, forge_check pass | Reviewer: APPROVED
+Friction: argparse wraps help text at hyphens ("query- rewrite"), so the help-text test compares with whitespace stripped. T27 (#34) also edits `answer()` and the `Answer` tail fields, so whichever merges second needs a small conflict merge.
+Lesson: to prove "byte-identical to main", run one fake-client script on main before editing and again after, then `cmp` stdout and the --out files.
+
+## 2027-01-01 - T28 - FIX
+PR: #35 | Cycles: 1 | Checks: tests 317/317, eval gate pass (hit@k 0.938, mrr 0.815), done-check pass, forge_check pass | Reviewer: not needed (conflict fix, no code change)
+Friction: The CONFLICT verdict (11:26Z) was already resolved by a merge commit 80f09c5 pushed at 11:30Z with no FIXED comment or progress entry, so this run only verified it: answer.py keeps both T27's `truncated` and T28's usage fields, and `eval --answers --out` without `--usage` is byte-identical to the new main (T27 included) with the same fake client.
+Lesson: After merging main into a PR, comment FIXED in the same run, or the next Builder repeats the verification.
+
+## 2027-01-01 - SCOUT - DONE
+PR: this scout PR | Cycles: 1 | Checks: forge_check --kind scout, pytest | Reviewer: n/a (task text)
+Folded 3 progress files, marked T27 and T28 done, added T29 and T30 (the uncited-sentence flag and the evidence sentence, rewritten from the stuck Scout PR #29 with one rule family each), promoted one lesson. The backlog idea to answer NOT_FOUND below a best-hit score was not promoted: `Hit.score` is a rank-only RRF value (`1/(k+rank)`), so the top hit scores about the same whether or not the question is answerable.
+Friction: none
 Lesson: none
